@@ -114,6 +114,21 @@ h1 {
   cursor: not-allowed;
 }
 
+.plan-toggle.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.plan-state {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .test-banner {
   max-width: 760px;
   margin: 0 auto 12px;
@@ -202,6 +217,45 @@ h1 {
 
 .setup-panel .msg-text {
   color: var(--error-text);
+}
+
+.plan-card {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.plan-title {
+  margin: 0 0 12px;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.plan-label {
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.plan-topics {
+  margin: 4px 0 12px;
+  padding-left: 24px;
+  color: var(--text);
+}
+
+.plan-empty {
+  margin: 4px 0 12px;
+  color: var(--text);
+}
+
+.plan-row {
+  margin-top: 8px;
+  color: var(--text);
 }
 
 .msg-label {

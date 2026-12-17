@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { newThreadId } from './lib/ui.js'
+import { formatHours, newThreadId } from './lib/ui.js'
 
 const APP_TITLE = 'Student Helper'
 const WELCOME_TEXT =
@@ -22,15 +22,54 @@ const ERROR_MESSAGES = {
     'I cannot reach the AI service. Check your internet connection and try again.',
   generic:
     'Something went wrong while getting the answer. Try again. If it keeps failing, restart the app.',
+  plan_failure:
+    'I could not make a plan from that request. Try naming the topics and hours per topic.',
 }
 const RETRYABLE_ERRORS = new Set(['rate_limit', 'network', 'generic'])
 const FAKE_BANNER = 'Test mode: fake agent'
 const INPUT_PLACEHOLDER = 'Ask about class times, terms, or study hours...'
+const PLAN_PLACEHOLDER =
+  "Describe your plan, e.g. 'Plan LangChain basics, 1 hour per topic'"
 const THINKING_TEXT = 'Assistant is thinking...'
+
+function PlanCard({ plan }) {
+  const topics = Array.isArray(plan?.topics) ? plan.topics : []
+  return (
+    <div className="plan-card">
+      <h2 className="plan-title">Study plan</h2>
+      <div className="plan-section">
+        <div className="plan-label">Topics</div>
+        {topics.length > 0 ? (
+          <ol className="plan-topics">
+            {topics.map((topic, index) => (
+              <li key={index}>{topic}</li>
+            ))}
+          </ol>
+        ) : (
+          <p className="plan-empty">
+            No topics were suggested. Try naming the topics.
+          </p>
+        )}
+      </div>
+      <div className="plan-row">
+        <span className="plan-label">Hours per topic:</span>{' '}
+        <span>{formatHours(plan?.hours_per_topic)}</span>
+      </div>
+      <div className="plan-row">
+        <span className="plan-label">Total hours:</span>{' '}
+        <span>{formatHours(plan?.total_hours)}</span>
+      </div>
+      <div className="plan-row">
+        <span className="plan-label">Tip:</span> <span>{plan?.tip}</span>
+      </div>
+    </div>
+  )
+}
 
 function MessageBubble({ message, onRetry, canRetry }) {
   const isUser = message.role === 'user'
   const isError = message.kind === 'error'
+  const isPlan = message.kind === 'plan'
   const label = isUser ? 'You' : 'Assistant'
   const bubbleClass = `bubble ${isUser ? 'user' : 'assistant'}${
     isError ? ' error' : ''
@@ -40,22 +79,32 @@ function MessageBubble({ message, onRetry, canRetry }) {
   return (
     <div className={bubbleClass} role={isError ? 'alert' : undefined}>
       <div className="msg-label">{label}</div>
-      {tools.length > 0 && (
-        <div className="chips">
-          {tools.map((chip, index) => (
-            <span className="chip" key={`${chip}-${index}`}>
-              {chip}
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="msg-text">{text}</div>
-      {isError && message.retryable && canRetry && (
-        <div className="error-actions">
-          <button type="button" className="btn try-again-btn" onClick={onRetry}>
-            Try again
-          </button>
-        </div>
+      {isPlan ? (
+        <PlanCard plan={message.plan} />
+      ) : (
+        <>
+          {tools.length > 0 && (
+            <div className="chips">
+              {tools.map((chip, index) => (
+                <span className="chip" key={`${chip}-${index}`}>
+                  {chip}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="msg-text">{text}</div>
+          {isError && message.retryable && canRetry && (
+            <div className="error-actions">
+              <button
+                type="button"
+                className="btn try-again-btn"
+                onClick={onRetry}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   )
@@ -68,6 +117,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [fakeMode, setFakeMode] = useState(false)
   const [setupError, setSetupError] = useState('')
+  const [planMode, setPlanMode] = useState(false)
   const [retryState, setRetryState] = useState(null)
   const inputRef = useRef(null)
   const messagesEndRef = useRef(null)
@@ -134,7 +184,12 @@ export default function App() {
     const showError = (errorClass, message, retryable, nextCountBefore) => {
       setRetryState(
         retryable
-          ? { text, countBefore: nextCountBefore, threadId: currentThreadId }
+          ? {
+              mode: 'chat',
+              text,
+              countBefore: nextCountBefore,
+              threadId: currentThreadId,
+            }
           : null,
       )
       setMessages((prev) => [
@@ -226,17 +281,141 @@ export default function App() {
     }
   }
 
+  const runPlan = async ({ text, appendUser = true }) => {
+    if (busyRef.current) return
+    const generation = generationRef.current
+    busyRef.current = true
+    setBusy(true)
+
+    if (appendUser) {
+      setInput('')
+      setMessages((prev) => [
+        ...prev,
+        { role: 'user', kind: 'text', text, tools: [], plan: null },
+      ])
+    } else {
+      setMessages((prev) => {
+        const last = prev[prev.length - 1]
+        if (last && last.kind === 'error') return prev.slice(0, -1)
+        return prev
+      })
+    }
+
+    const showError = (errorClass, message, retryable) => {
+      setRetryState(
+        retryable ? { mode: 'plan', text, countBefore: null, threadId: null } : null,
+      )
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          kind: 'error',
+          text: message,
+          errorClass,
+          retryable,
+          tools: [],
+          plan: null,
+        },
+      ])
+    }
+
+    try {
+      let response
+      try {
+        response = await fetch('/api/plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text }),
+        })
+      } catch {
+        if (generation !== generationRef.current) return
+        showError('network', ERROR_MESSAGES.network, true)
+        return
+      }
+
+      let data = null
+      try {
+        data = await response.json()
+      } catch {
+        data = null
+      }
+      if (generation !== generationRef.current) return
+
+      if (!response.ok) {
+        showError('generic', ERROR_MESSAGES.generic, true)
+        return
+      }
+
+      if (data && data.error) {
+        const errorClass = data.error
+        const message =
+          typeof data.message === 'string' && data.message
+            ? data.message
+            : ERROR_MESSAGES[errorClass] || ERROR_MESSAGES.generic
+        const retryable =
+          typeof data.retryable === 'boolean'
+            ? data.retryable
+            : RETRYABLE_ERRORS.has(errorClass)
+        showError(errorClass, message, retryable)
+        return
+      }
+
+      if (!data || !data.plan) {
+        showError('plan_failure', ERROR_MESSAGES.plan_failure, false)
+        return
+      }
+
+      setRetryState(null)
+      setPlanMode(false)
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          kind: 'plan',
+          text: '',
+          tools: [],
+          plan: data.plan,
+        },
+      ])
+    } finally {
+      if (generation === generationRef.current) {
+        busyRef.current = false
+        setBusy(false)
+        inputRef.current?.focus()
+      }
+    }
+  }
+
   const sendMessage = (rawText) => {
     const text = rawText.trim()
     if (!text || busyRef.current || setupError) return
     setRetryState(null)
-    runChat({ text, appendUser: true })
+    if (planMode) {
+      runPlan({ text, appendUser: true })
+    } else {
+      runChat({ text, appendUser: true })
+    }
+  }
+
+  const sendChip = (prompt, index) => {
+    if (busyRef.current || setupError) return
+    setRetryState(null)
+    if (index === 3) {
+      setPlanMode(true)
+      runPlan({ text: prompt, appendUser: true })
+    } else {
+      runChat({ text: prompt, appendUser: true })
+    }
   }
 
   const retryLast = () => {
     if (!retryState || busyRef.current || setupError) return
-    const { text, countBefore } = retryState
-    runChat({ text, retry: true, countBefore, appendUser: false })
+    const { mode, text, countBefore } = retryState
+    if (mode === 'plan') {
+      runPlan({ text, appendUser: false })
+    } else {
+      runChat({ text, retry: true, countBefore, appendUser: false })
+    }
   }
 
   const handleNewChat = () => {
@@ -245,9 +424,15 @@ export default function App() {
     setBusy(false)
     setMessages([])
     setRetryState(null)
+    setPlanMode(false)
     setThreadId(newThreadId())
     setInput('')
     inputRef.current?.focus()
+  }
+
+  const handleTogglePlan = () => {
+    if (busyRef.current || setupError) return
+    setPlanMode((prev) => !prev)
   }
 
   const hasMessages = messages.length > 0
@@ -264,8 +449,18 @@ export default function App() {
         <div className="header-row">
           <h1>{APP_TITLE}</h1>
           <div className="header-actions">
-            <button type="button" className="btn" disabled>
+            <button
+              type="button"
+              className={`btn plan-toggle${planMode ? ' active' : ''}`}
+              aria-label="Study plan"
+              aria-pressed={planMode}
+              onClick={handleTogglePlan}
+              disabled={busy || hasSetupError}
+            >
               Study plan
+              <span className="plan-state" aria-hidden="true">
+                {planMode ? 'ON' : 'OFF'}
+              </span>
             </button>
             <button
               type="button"
@@ -295,7 +490,7 @@ export default function App() {
                   key={index}
                   type="button"
                   className="prompt-chip"
-                  onClick={() => sendMessage(prompt)}
+                  onClick={() => sendChip(prompt, index)}
                   disabled={busy || hasSetupError}
                 >
                   {prompt}
@@ -337,7 +532,7 @@ export default function App() {
             type="text"
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder={INPUT_PLACEHOLDER}
+            placeholder={planMode ? PLAN_PLACEHOLDER : INPUT_PLACEHOLDER}
             aria-label="Message"
             autoComplete="off"
             disabled={busy || hasSetupError}

@@ -27,6 +27,10 @@ ERROR_MESSAGES = {
         "Something went wrong while getting the answer. Try again. If it "
         "keeps failing, restart the app."
     ),
+    "plan_failure": (
+        "I could not make a plan from that request. Try naming the topics "
+        "and hours per topic."
+    ),
 }
 RETRYABLE_ERRORS = {"rate_limit", "network", "generic"}
 

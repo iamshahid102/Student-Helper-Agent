@@ -345,3 +345,118 @@ def test_no_key_in_logs(monkeypatch, caplog):
     assert "secret-key-123" not in caplog.text
     assert "network" in caplog.text
     assert "***" in caplog.text
+
+
+def test_plan_success_and_fields(fake_client):
+    client, app = fake_client
+    response = client.post(
+        "/api/plan",
+        json={"message": "Plan LangChain basics, 1 hour per topic"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["error"] is None
+    assert data["plan"] == {
+        "topics": ["What is an agent?", "Tools in LangChain"],
+        "hours_per_topic": 1.0,
+        "total_hours": 2.0,
+        "tip": "Start with one small tool, then add more.",
+    }
+    assert app.state.fake_planner.calls == [
+        {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Plan LangChain basics, 1 hour per topic",
+                }
+            ]
+        }
+    ]
+
+
+def test_plan_failure(fake_client):
+    client, app = fake_client
+    app.state.fake_planner = server.FakePlanner()
+    app.state.fake_planner.invalid_next = True
+    response = client.post(
+        "/api/plan", json={"message": "Make a plan for my exam"}
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["plan"] is None
+    assert data["error"] == "plan_failure"
+    assert data["message"] == ERROR_MESSAGES["plan_failure"]
+    assert data["retryable"] is False
+
+
+def test_plan_model_error_and_retry(fake_client):
+    client, app = fake_client
+    app.state.fake_planner = server.FakePlanner()
+    app.state.fake_planner.fail_next = FakeHTTPError("slow down", 429)
+    first = client.post(
+        "/api/plan", json={"message": "Plan LangChain basics"}
+    )
+    assert first.status_code == 200
+    first_data = first.json()
+    assert first_data["error"] == "rate_limit"
+    assert first_data["message"] == ERROR_MESSAGES["rate_limit"]
+    assert first_data["retryable"] is True
+
+    second = client.post(
+        "/api/plan", json={"message": "Plan LangChain basics"}
+    )
+    assert second.status_code == 200
+    second_data = second.json()
+    assert second_data["error"] is None
+    assert second_data["plan"]["topics"] == [
+        "What is an agent?",
+        "Tools in LangChain",
+    ]
+    assert len(app.state.fake_planner.calls) == 2
+    assert app.state.fake_planner.calls[0]["messages"][0]["content"] == (
+        "Plan LangChain basics"
+    )
+    assert app.state.fake_planner.calls[1]["messages"][0]["content"] == (
+        "Plan LangChain basics"
+    )
+
+
+def test_plan_does_not_touch_chat_memory(fake_client):
+    client, app = fake_client
+    thread_id = "web-33333333-3333-3333-3333-333333333333"
+    first = client.post(
+        "/api/chat",
+        json={
+            "thread_id": thread_id,
+            "message": "Hi, I'm Ali. When is the LangChain class?",
+        },
+    )
+    assert first.status_code == 200
+    assert "Ali" in client.post(
+        "/api/chat",
+        json={"thread_id": thread_id, "message": "What's my name?"},
+    ).json()["reply"]
+
+    plan = client.post(
+        "/api/plan", json={"message": "Plan LangChain basics"}
+    )
+    assert plan.status_code == 200
+    assert plan.json()["plan"] is not None
+
+    after = client.post(
+        "/api/chat",
+        json={"thread_id": thread_id, "message": "What's my name?"},
+    )
+    assert after.status_code == 200
+    assert "Ali" in after.json()["reply"]
+    assert len(app.state.fake_agent.calls) == 3
+    assert len(app.state.fake_planner.calls) == 1
+    assert app.state.fake_planner.calls[0]["messages"][0]["content"] == (
+        "Plan LangChain basics"
+    )
+
+
+def test_plan_whitespace_rejected(fake_client):
+    client, _ = fake_client
+    response = client.post("/api/plan", json={"message": "   "})
+    assert response.status_code == 422

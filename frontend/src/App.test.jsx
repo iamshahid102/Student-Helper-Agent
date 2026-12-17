@@ -11,14 +11,23 @@ function jsonResponse(data) {
   })
 }
 
-function installFetch({ fakeMode = true, setupError = null, chat } = {}) {
+const DEFAULT_PLAN = {
+  topics: ['What is an agent?', 'Tools in LangChain'],
+  hours_per_topic: 1,
+  total_hours: 2,
+  tip: 'Start with one small tool, then add more.',
+}
+
+function installFetch({ fakeMode = true, setupError = null, chat, plan } = {}) {
   const calls = []
+  const planCalls = []
   const handler =
     chat ||
     ((body) => ({
       reply: `This is a test reply from the fake agent. You said: ${body.message}`,
       tools: [],
     }))
+  const planHandler = plan || (() => ({ plan: DEFAULT_PLAN }))
   const fetchMock = vi.fn((url, options = {}) => {
     const target = String(url)
     if (target.endsWith('/api/health')) {
@@ -37,10 +46,19 @@ function installFetch({ fakeMode = true, setupError = null, chat } = {}) {
         json: async () => data,
       }))
     }
+    if (target.endsWith('/api/plan')) {
+      const body = JSON.parse(options.body)
+      planCalls.push(body)
+      return Promise.resolve(planHandler(body)).then((data) => ({
+        ok: true,
+        status: 200,
+        json: async () => data,
+      }))
+    }
     return Promise.reject(new Error(`Unexpected fetch: ${target}`))
   })
   vi.stubGlobal('fetch', fetchMock)
-  return { fetchMock, calls }
+  return { fetchMock, calls, planCalls }
 }
 
 afterEach(() => {
@@ -87,7 +105,11 @@ describe('Student Helper UI', () => {
       }),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'New chat' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Study plan' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Study plan' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Study plan' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
     expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument()
     const input = screen.getByRole('textbox', { name: 'Message' })
     expect(input).toBeEnabled()
@@ -383,5 +405,197 @@ describe('Student Helper UI', () => {
     expect(
       screen.getByRole('button', { name: 'Try again' }),
     ).toBeInTheDocument()
+  })
+
+  it('toggles plan mode and changes the placeholder', async () => {
+    installFetch()
+    const user = userEvent.setup()
+    render(<App />)
+
+    const toggle = screen.getByRole('button', { name: 'Study plan' })
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(input).toHaveAttribute(
+      'placeholder',
+      'Ask about class times, terms, or study hours...',
+    )
+
+    await user.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle).toHaveTextContent('ON')
+    expect(input).toHaveAttribute(
+      'placeholder',
+      "Describe your plan, e.g. 'Plan LangChain basics, 1 hour per topic'",
+    )
+  })
+
+  it('shows a study plan card and turns plan mode off', async () => {
+    const { calls, planCalls } = installFetch({
+      plan: () => ({ plan: DEFAULT_PLAN }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Study plan' }))
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'Plan LangChain basics, 1 hour per topic{enter}')
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Study plan' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('What is an agent?')).toBeInTheDocument()
+    expect(screen.getByText('Tools in LangChain')).toBeInTheDocument()
+    expect(
+      screen.getByText('Hours per topic:').parentElement,
+    ).toHaveTextContent('1')
+    expect(screen.getByText('Total hours:').parentElement).toHaveTextContent('2')
+    expect(screen.getByText('Tip:').parentElement).toHaveTextContent(
+      'Start with one small tool, then add more.',
+    )
+    expect(screen.getByRole('button', { name: 'Study plan' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    expect(input).toHaveAttribute(
+      'placeholder',
+      'Ask about class times, terms, or study hours...',
+    )
+    expect(input).toBeEnabled()
+    expect(planCalls).toHaveLength(1)
+    expect(planCalls[0].message).toBe(
+      'Plan LangChain basics, 1 hour per topic',
+    )
+    expect(calls).toHaveLength(0)
+  })
+
+  it('turns plan mode on and sends chip 4 to the planner', async () => {
+    const { calls, planCalls } = installFetch({
+      plan: () => ({ plan: DEFAULT_PLAN }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Make a study plan for LangChain basics, 1 hour per topic',
+      }),
+    )
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Study plan' }),
+    ).toBeInTheDocument()
+    expect(planCalls).toHaveLength(1)
+    expect(planCalls[0].message).toBe(
+      'Make a study plan for LangChain basics, 1 hour per topic',
+    )
+    expect(calls).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Study plan' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  it('keeps plan mode on after plan failure with no Try again', async () => {
+    installFetch({
+      plan: () => ({
+        error: 'plan_failure',
+        message:
+          'I could not make a plan from that request. Try naming the topics and hours per topic.',
+        retryable: false,
+      }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Study plan' }))
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'Make a plan{enter}')
+
+    expect(
+      await screen.findByText(/\[!\] I could not make a plan/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Study plan' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Try again' }),
+    ).not.toBeInTheDocument()
+    expect(input).toBeEnabled()
+  })
+
+  it('retries a rate-limited plan with the same text', async () => {
+    let attempt = 0
+    const { planCalls } = installFetch({
+      plan: () => {
+        attempt += 1
+        if (attempt === 1) {
+          return {
+            error: 'rate_limit',
+            message:
+              'The AI service is busy right now (rate limit). Wait a few seconds and try again.',
+            retryable: true,
+          }
+        }
+        return { plan: DEFAULT_PLAN }
+      },
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Study plan' }))
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'Plan LangChain basics{enter}')
+
+    expect(
+      await screen.findByText(/\[!\] The AI service is busy/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Study plan' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Study plan' }),
+    ).toBeInTheDocument()
+    expect(planCalls).toHaveLength(2)
+    expect(planCalls[0].message).toBe('Plan LangChain basics')
+    expect(planCalls[1].message).toBe('Plan LangChain basics')
+    expect(screen.getAllByText('You')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Study plan' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  it('shows the empty topics message on a plan card', async () => {
+    installFetch({
+      plan: () => ({
+        plan: {
+          topics: [],
+          hours_per_topic: 0,
+          total_hours: 0,
+          tip: 'Add topics.',
+        },
+      }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: 'Study plan' }))
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'Make a plan{enter}')
+
+    expect(
+      await screen.findByText(
+        'No topics were suggested. Try naming the topics.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Hours per topic:').parentElement).toHaveTextContent(
+      '0',
+    )
   })
 })
