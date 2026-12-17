@@ -187,6 +187,23 @@ h1 {
   color: var(--error-text);
 }
 
+.error-actions {
+  margin-top: 8px;
+}
+
+.setup-panel {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 16px;
+  max-width: 760px;
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.setup-panel .msg-text {
+  color: var(--error-text);
+}
+
 .msg-label {
   color: var(--text-muted);
   font-size: 14px;

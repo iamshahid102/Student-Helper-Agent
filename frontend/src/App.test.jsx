@@ -11,7 +11,7 @@ function jsonResponse(data) {
   })
 }
 
-function installFetch({ fakeMode = true, chat } = {}) {
+function installFetch({ fakeMode = true, setupError = null, chat } = {}) {
   const calls = []
   const handler =
     chat ||
@@ -22,7 +22,11 @@ function installFetch({ fakeMode = true, chat } = {}) {
   const fetchMock = vi.fn((url, options = {}) => {
     const target = String(url)
     if (target.endsWith('/api/health')) {
-      return jsonResponse({ status: 'ok', fake_mode: fakeMode })
+      return jsonResponse({
+        status: 'ok',
+        fake_mode: fakeMode,
+        setup_error: setupError,
+      })
     }
     if (target.endsWith('/api/chat')) {
       const body = JSON.parse(options.body)
@@ -225,5 +229,159 @@ describe('Student Helper UI', () => {
     expect(await screen.findByText('Done.')).toBeInTheDocument()
     expect(screen.queryByText('Assistant is thinking...')).not.toBeInTheDocument()
     expect(input).toBeEnabled()
+  })
+
+  it('shows the setup panel and disables chat when the key is missing', async () => {
+    installFetch({
+      fakeMode: false,
+      setupError:
+        'GOOGLE_API_KEY is not set. Copy .env.example to .env and add your key.',
+    })
+    render(<App />)
+
+    expect(
+      await screen.findByText(/\[!\] GOOGLE_API_KEY is not set/),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Then restart the app.')).toBeInTheDocument()
+    expect(screen.getByText('Setup needed')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    expect(
+      screen.queryByText(/Hi! I am your study helper/),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'When is the Python class?' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Try again' }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows a fixed invalid key error without Try again', async () => {
+    installFetch({
+      chat: () => ({
+        error: 'invalid_key',
+        message:
+          'The API key looks invalid. Check the key in your .env file and restart the app.',
+        retryable: false,
+        count_before: 0,
+      }),
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'Hello{enter}')
+
+    expect(
+      await screen.findByText(/\[!\] The API key looks invalid/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Try again' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByText('You')).toHaveLength(1)
+    expect(input).toBeEnabled()
+  })
+
+  it('shows a network error and retries without a duplicate user bubble', async () => {
+    let attempt = 0
+    const { calls } = installFetch({
+      chat: () => {
+        attempt += 1
+        if (attempt === 1) {
+          return {
+            error: 'network',
+            message:
+              'I cannot reach the AI service. Check your internet connection and try again.',
+            retryable: true,
+            count_before: 0,
+          }
+        }
+        return {
+          reply: 'A tool is a function the model can call.',
+          tools: ['Looked up a term'],
+        }
+      },
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'What is a tool?{enter}')
+
+    expect(
+      await screen.findByText(/\[!\] I cannot reach the AI service/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Try again' }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('You')).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(
+      await screen.findByText('A tool is a function the model can call.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Looked up a term')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/I cannot reach the AI service/),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Try again' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByText('You')).toHaveLength(1)
+    expect(calls).toHaveLength(2)
+    expect(calls[1].retry).toBe(true)
+    expect(calls[1].count_before).toBe(0)
+    expect(calls[1].thread_id).toBe(calls[0].thread_id)
+    expect(input).toBeEnabled()
+  })
+
+  it('keeps one error bubble when retry fails again', async () => {
+    let attempt = 0
+    installFetch({
+      chat: () => {
+        attempt += 1
+        if (attempt === 1) {
+          return {
+            error: 'network',
+            message:
+              'I cannot reach the AI service. Check your internet connection and try again.',
+            retryable: true,
+            count_before: 0,
+          }
+        }
+        return {
+          error: 'rate_limit',
+          message:
+            'The AI service is busy right now (rate limit). Wait a few seconds and try again.',
+          retryable: true,
+          count_before: 0,
+        }
+      },
+    })
+    const user = userEvent.setup()
+    render(<App />)
+
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    await user.type(input, 'Hello{enter}')
+    expect(
+      await screen.findByText(/\[!\] I cannot reach the AI service/),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(
+      await screen.findByText(/\[!\] The AI service is busy/),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/I cannot reach the AI service/),
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getAllByText('You')).toHaveLength(1)
+    expect(
+      screen.getByRole('button', { name: 'Try again' }),
+    ).toBeInTheDocument()
   })
 })

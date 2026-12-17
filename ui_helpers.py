@@ -7,6 +7,29 @@ TOOL_LABELS = {
 }
 DEFAULT_TOOL_LABEL = "Used a helper tool"
 
+ERROR_MESSAGES = {
+    "invalid_key": (
+        "The API key looks invalid. Check the key in your .env file and "
+        "restart the app."
+    ),
+    "model_not_found": (
+        "The model name was not found. Check MODEL_NAME in your .env file."
+    ),
+    "rate_limit": (
+        "The AI service is busy right now (rate limit). Wait a few seconds "
+        "and try again."
+    ),
+    "network": (
+        "I cannot reach the AI service. Check your internet connection and "
+        "try again."
+    ),
+    "generic": (
+        "Something went wrong while getting the answer. Try again. If it "
+        "keeps failing, restart the app."
+    ),
+}
+RETRYABLE_ERRORS = {"rate_limit", "network", "generic"}
+
 INVALID_KEY_PHRASES = (
     "invalid api key",
     "api key not valid",

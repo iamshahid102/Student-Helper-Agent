@@ -1,4 +1,5 @@
 """Student Helper Agent - FastAPI backend for the React web UI."""
+import logging
 import os
 import re
 from functools import lru_cache
@@ -6,16 +7,60 @@ from types import SimpleNamespace
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from ui_helpers import tool_label
+from ui_helpers import (
+    ERROR_MESSAGES,
+    RETRYABLE_ERRORS,
+    classify_error,
+    tool_label,
+)
 from utils import extract_text
 
 EMPTY_REPLY_TEXT = "I did not get an answer. Please try again."
 
+logger = logging.getLogger("student_helper.ui")
+
 
 def is_fake_mode():
     return os.getenv("UI_FAKE") == "1"
+
+
+def _secret_values():
+    values = []
+    for name, value in os.environ.items():
+        if name.endswith("_API_KEY") and value:
+            values.append(value)
+    return sorted(set(values), key=len, reverse=True)
+
+
+def scrub_secrets(text):
+    """Replace known API key values in text with ***."""
+    if not text:
+        return ""
+    result = str(text)
+    for value in _secret_values():
+        result = result.replace(value, "***")
+    return result
+
+
+def _log_error(error_class, exc):
+    """Log only the error class and a short scrubbed message."""
+    safe = scrub_secrets(str(exc))[:200]
+    logger.warning("UI model error [%s]: %s", error_class, safe)
+
+
+def _setup_error():
+    """Return the missing-key message, or None when setup is complete."""
+    if is_fake_mode():
+        return None
+    try:
+        from config import check_api_key
+
+        check_api_key()
+    except RuntimeError as exc:
+        return str(exc)
+    return None
 
 
 def _config_thread_id(config):
@@ -28,13 +73,16 @@ class FakeAgent:
     """Stand-in chat agent used when UI_FAKE=1.
 
     It keeps simple in-memory history per thread_id so memory, tool chips,
-    and New chat can be tested without an API key.
+    and New chat can be tested without an API key. Tests can set fail_next
+    to simulate a model error before or after saving the user message.
     """
 
     def __init__(self):
         self.threads = {}
         self.names = {}
         self.calls = []
+        self.fail_next = None
+        self.save_before_fail = True
 
     def _history(self, config):
         thread_id = _config_thread_id(config)
@@ -47,9 +95,28 @@ class FakeAgent:
         self.calls.append({"payload": payload, "config": config})
         thread_id = _config_thread_id(config)
         history = self._history(config)
-        messages = payload.get("messages") if isinstance(payload, dict) else None
-        text = extract_text(messages[-1].get("content")) if messages else ""
-        history.append(SimpleNamespace(content=text))
+
+        if payload is None:
+            text = (
+                extract_text(getattr(history[-1], "content", ""))
+                if history
+                else ""
+            )
+        else:
+            messages = (
+                payload.get("messages") if isinstance(payload, dict) else None
+            )
+            text = extract_text(messages[-1].get("content")) if messages else ""
+            if self.fail_next is not None and not self.save_before_fail:
+                exc = self.fail_next
+                self.fail_next = None
+                raise exc
+            history.append(SimpleNamespace(content=text))
+
+        if self.fail_next is not None:
+            exc = self.fail_next
+            self.fail_next = None
+            raise exc
 
         match = re.search(
             r"(?:i'?m|i am|my name is)\s+([A-Za-z]+)", text, re.IGNORECASE
@@ -115,9 +182,10 @@ def _thread_message_count(agent, config):
         state = agent.get_state(config)
     except Exception:
         return 0
-    values = getattr(state, "values", None)
-    if values is None and isinstance(state, dict):
+    if isinstance(state, dict):
         values = state.get("values", state)
+    else:
+        values = getattr(state, "values", None)
     messages = values.get("messages", []) if isinstance(values, dict) else []
     return len(messages)
 
@@ -154,11 +222,17 @@ def _last_reply_text(result):
 class ChatRequest(BaseModel):
     thread_id: str
     message: str
+    retry: bool = False
+    count_before: int | None = None
 
 
 class ChatResponse(BaseModel):
-    reply: str
-    tools: list[str]
+    reply: str | None = None
+    tools: list[str] = Field(default_factory=list)
+    error: str | None = None
+    message: str | None = None
+    retryable: bool = False
+    count_before: int | None = None
 
 
 def create_app():
@@ -176,7 +250,11 @@ def create_app():
 
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "fake_mode": is_fake_mode()}
+        return {
+            "status": "ok",
+            "fake_mode": is_fake_mode(),
+            "setup_error": _setup_error(),
+        }
 
     @app.post("/api/chat", response_model=ChatResponse)
     def chat(request: ChatRequest):
@@ -187,13 +265,45 @@ def create_app():
         if not text:
             raise HTTPException(status_code=422, detail="Message is empty.")
 
-        agent = get_agent(app)
+        try:
+            agent = get_agent(app)
+        except RuntimeError as exc:
+            return ChatResponse(
+                error="missing_key",
+                message=str(exc),
+                retryable=False,
+                count_before=0,
+            )
+
         config = {"configurable": {"thread_id": thread_id}}
-        count_before = _thread_message_count(agent, config)
-        result = agent.invoke(
-            {"messages": [{"role": "user", "content": text}]}, config
-        )
-        all_messages = result.get("messages", [])
+        if request.retry:
+            count_before = (
+                request.count_before
+                if request.count_before is not None
+                else _thread_message_count(agent, config)
+            )
+            count_now = _thread_message_count(agent, config)
+            if count_now > count_before:
+                payload = None
+            else:
+                payload = {"messages": [{"role": "user", "content": text}]}
+        else:
+            count_before = _thread_message_count(agent, config)
+            payload = {"messages": [{"role": "user", "content": text}]}
+
+        try:
+            result = agent.invoke(payload, config)
+        except Exception as exc:
+            error_class = classify_error(exc)
+            _log_error(error_class, exc)
+            return ChatResponse(
+                error=error_class,
+                message=ERROR_MESSAGES[error_class],
+                retryable=error_class in RETRYABLE_ERRORS,
+                count_before=count_before,
+            )
+
+        all_messages = result.get("messages", []) if isinstance(result, dict) else []
         new_messages = all_messages[count_before:] or all_messages
         tools = _collect_tool_labels(new_messages)
         reply = _last_reply_text({"messages": new_messages}).strip()

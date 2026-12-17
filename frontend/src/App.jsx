@@ -11,24 +11,34 @@ const EXAMPLE_PROMPTS = [
   'Make a study plan for LangChain basics, 1 hour per topic',
 ]
 const EMPTY_REPLY_TEXT = 'I did not get an answer. Please try again.'
-const GENERIC_ERROR_TEXT =
-  '[!] Something went wrong while getting the answer. Try again. If it keeps failing, restart the app.'
+const ERROR_MESSAGES = {
+  invalid_key:
+    'The API key looks invalid. Check the key in your .env file and restart the app.',
+  model_not_found:
+    'The model name was not found. Check MODEL_NAME in your .env file.',
+  rate_limit:
+    'The AI service is busy right now (rate limit). Wait a few seconds and try again.',
+  network:
+    'I cannot reach the AI service. Check your internet connection and try again.',
+  generic:
+    'Something went wrong while getting the answer. Try again. If it keeps failing, restart the app.',
+}
+const RETRYABLE_ERRORS = new Set(['rate_limit', 'network', 'generic'])
 const FAKE_BANNER = 'Test mode: fake agent'
 const INPUT_PLACEHOLDER = 'Ask about class times, terms, or study hours...'
 const THINKING_TEXT = 'Assistant is thinking...'
 
-function MessageBubble({ message }) {
+function MessageBubble({ message, onRetry, canRetry }) {
   const isUser = message.role === 'user'
+  const isError = message.kind === 'error'
   const label = isUser ? 'You' : 'Assistant'
   const bubbleClass = `bubble ${isUser ? 'user' : 'assistant'}${
-    message.kind === 'error' ? ' error' : ''
+    isError ? ' error' : ''
   }`
   const tools = Array.isArray(message.tools) ? message.tools : []
+  const text = isError ? `[!] ${message.text}` : message.text
   return (
-    <div
-      className={bubbleClass}
-      role={message.kind === 'error' ? 'alert' : undefined}
-    >
+    <div className={bubbleClass} role={isError ? 'alert' : undefined}>
       <div className="msg-label">{label}</div>
       {tools.length > 0 && (
         <div className="chips">
@@ -39,7 +49,14 @@ function MessageBubble({ message }) {
           ))}
         </div>
       )}
-      <div className="msg-text">{message.text}</div>
+      <div className="msg-text">{text}</div>
+      {isError && message.retryable && canRetry && (
+        <div className="error-actions">
+          <button type="button" className="btn try-again-btn" onClick={onRetry}>
+            Try again
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -50,6 +67,8 @@ export default function App() {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [fakeMode, setFakeMode] = useState(false)
+  const [setupError, setSetupError] = useState('')
+  const [retryState, setRetryState] = useState(null)
   const inputRef = useRef(null)
   const messagesEndRef = useRef(null)
   const busyRef = useRef(false)
@@ -62,6 +81,9 @@ export default function App() {
       .then((data) => {
         if (active && data) {
           setFakeMode(Boolean(data.fake_mode))
+          setSetupError(
+            typeof data.setup_error === 'string' ? data.setup_error : '',
+          )
         }
       })
       .catch(() => {})
@@ -83,33 +105,108 @@ export default function App() {
     node.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
   }, [messages, busy])
 
-  const sendMessage = async (rawText) => {
-    const text = rawText.trim()
-    if (!text || busyRef.current) return
-
+  const runChat = async ({
+    text,
+    retry = false,
+    countBefore = null,
+    appendUser = true,
+  }) => {
+    if (busyRef.current) return
     const generation = generationRef.current
     const currentThreadId = threadId
     busyRef.current = true
     setBusy(true)
-    setInput('')
-    setMessages((prev) => [
-      ...prev,
-      { role: 'user', kind: 'text', text, tools: [], plan: null },
-    ])
+
+    if (appendUser) {
+      setInput('')
+      setMessages((prev) => [
+        ...prev,
+        { role: 'user', kind: 'text', text, tools: [], plan: null },
+      ])
+    } else {
+      setMessages((prev) => {
+        const last = prev[prev.length - 1]
+        if (last && last.kind === 'error') return prev.slice(0, -1)
+        return prev
+      })
+    }
+
+    const showError = (errorClass, message, retryable, nextCountBefore) => {
+      setRetryState(
+        retryable
+          ? { text, countBefore: nextCountBefore, threadId: currentThreadId }
+          : null,
+      )
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          kind: 'error',
+          text: message,
+          errorClass,
+          retryable,
+          tools: [],
+          plan: null,
+        },
+      ])
+    }
 
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ thread_id: currentThreadId, message: text }),
-      })
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
+      const body = { thread_id: currentThreadId, message: text }
+      if (retry) {
+        body.retry = true
+        if (countBefore !== null && countBefore !== undefined) {
+          body.count_before = countBefore
+        }
       }
-      const data = await response.json()
+
+      let response
+      try {
+        response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      } catch {
+        if (generation !== generationRef.current) return
+        showError('network', ERROR_MESSAGES.network, true, countBefore)
+        return
+      }
+
+      let data = null
+      try {
+        data = await response.json()
+      } catch {
+        data = null
+      }
       if (generation !== generationRef.current) return
-      const reply = String(data.reply || '').trim() || EMPTY_REPLY_TEXT
-      const tools = Array.isArray(data.tools) ? data.tools : []
+
+      if (!response.ok) {
+        showError('generic', ERROR_MESSAGES.generic, true, countBefore)
+        return
+      }
+
+      if (data && data.error) {
+        const errorClass = data.error
+        const message =
+          typeof data.message === 'string' && data.message
+            ? data.message
+            : ERROR_MESSAGES[errorClass] || ERROR_MESSAGES.generic
+        const retryable =
+          typeof data.retryable === 'boolean'
+            ? data.retryable
+            : RETRYABLE_ERRORS.has(errorClass)
+        const nextCountBefore =
+          typeof data.count_before === 'number'
+            ? data.count_before
+            : countBefore
+        showError(errorClass, message, retryable, nextCountBefore)
+        return
+      }
+
+      const reply = String(data?.reply || '').trim() || EMPTY_REPLY_TEXT
+      const tools = Array.isArray(data?.tools) ? data.tools : []
+      setRetryState(null)
       setMessages((prev) => [
         ...prev,
         {
@@ -117,18 +214,6 @@ export default function App() {
           kind: 'text',
           text: reply,
           tools,
-          plan: null,
-        },
-      ])
-    } catch {
-      if (generation !== generationRef.current) return
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          kind: 'error',
-          text: GENERIC_ERROR_TEXT,
-          tools: [],
           plan: null,
         },
       ])
@@ -141,17 +226,32 @@ export default function App() {
     }
   }
 
+  const sendMessage = (rawText) => {
+    const text = rawText.trim()
+    if (!text || busyRef.current || setupError) return
+    setRetryState(null)
+    runChat({ text, appendUser: true })
+  }
+
+  const retryLast = () => {
+    if (!retryState || busyRef.current || setupError) return
+    const { text, countBefore } = retryState
+    runChat({ text, retry: true, countBefore, appendUser: false })
+  }
+
   const handleNewChat = () => {
     generationRef.current += 1
     busyRef.current = false
     setBusy(false)
     setMessages([])
+    setRetryState(null)
     setThreadId(newThreadId())
     setInput('')
     inputRef.current?.focus()
   }
 
   const hasMessages = messages.length > 0
+  const hasSetupError = Boolean(setupError)
 
   return (
     <div className="app">
@@ -180,7 +280,13 @@ export default function App() {
       </header>
 
       <main className="chat-column">
-        {!hasMessages ? (
+        {hasSetupError ? (
+          <section className="setup-panel" role="alert">
+            <div className="msg-label">Setup needed</div>
+            <div className="msg-text">[!] {setupError}</div>
+            <div className="msg-text">Then restart the app.</div>
+          </section>
+        ) : !hasMessages ? (
           <section className="empty-state">
             <p className="welcome">{WELCOME_TEXT}</p>
             <div className="prompt-chips">
@@ -190,7 +296,7 @@ export default function App() {
                   type="button"
                   className="prompt-chip"
                   onClick={() => sendMessage(prompt)}
-                  disabled={busy}
+                  disabled={busy || hasSetupError}
                 >
                   {prompt}
                 </button>
@@ -200,7 +306,12 @@ export default function App() {
         ) : (
           <section className="message-list" aria-label="Messages">
             {messages.map((message, index) => (
-              <MessageBubble key={index} message={message} />
+              <MessageBubble
+                key={index}
+                message={message}
+                onRetry={retryLast}
+                canRetry={retryState !== null && index === messages.length - 1}
+              />
             ))}
             {busy && (
               <div className="thinking" role="status" aria-live="polite">
@@ -229,14 +340,14 @@ export default function App() {
             placeholder={INPUT_PLACEHOLDER}
             aria-label="Message"
             autoComplete="off"
-            disabled={busy}
+            disabled={busy || hasSetupError}
           />
           <button
             type="submit"
             className="send-btn"
             aria-label="Send message"
             title="Send message"
-            disabled={busy || !input.trim()}
+            disabled={busy || hasSetupError || !input.trim()}
           >
             <svg
               viewBox="0 0 24 24"

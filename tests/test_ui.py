@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 import server
 from ui_helpers import (
+    ERROR_MESSAGES,
     classify_error,
     format_hours,
     tool_label,
@@ -119,13 +120,20 @@ def test_health_fake_mode(monkeypatch):
     with TestClient(server.create_app()) as client:
         response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "fake_mode": True}
+    assert response.json() == {
+        "status": "ok",
+        "fake_mode": True,
+        "setup_error": None,
+    }
 
     monkeypatch.delenv("UI_FAKE", raising=False)
     with TestClient(server.create_app()) as client:
         response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "fake_mode": False}
+    data = response.json()
+    assert data["status"] == "ok"
+    assert data["fake_mode"] is False
+    assert "setup_error" in data
 
 
 def test_chat_flow_and_tool_chips(fake_client):
@@ -189,3 +197,151 @@ def test_chat_whitespace_rejected(fake_client):
         },
     )
     assert response.status_code == 422
+
+
+def test_missing_key_panel(monkeypatch):
+    monkeypatch.delenv("UI_FAKE", raising=False)
+    from config import required_key_name
+
+    key_name = required_key_name()
+    assert key_name is not None
+    monkeypatch.delenv(key_name, raising=False)
+    with TestClient(server.create_app()) as client:
+        response = client.get("/api/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["fake_mode"] is False
+    assert data["setup_error"] == (
+        f"{key_name} is not set. Copy .env.example to .env and add your key."
+    )
+
+
+@pytest.mark.parametrize(
+    "exc, expected_class, retryable",
+    [
+        (FakeHTTPError("bad key", 401), "invalid_key", False),
+        (FakeHTTPError("missing model", 404), "model_not_found", False),
+        (FakeHTTPError("slow down", 429), "rate_limit", True),
+        (ConnectionError("refused"), "network", True),
+        (Exception("something odd"), "generic", True),
+    ],
+)
+def test_chat_error_classes(
+    monkeypatch, exc, expected_class, retryable
+):
+    monkeypatch.setenv("UI_FAKE", "1")
+    app = server.create_app()
+    app.state.fake_agent = server.FakeAgent()
+    app.state.fake_agent.fail_next = exc
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/chat",
+            json={
+                "thread_id": "web-11111111-1111-1111-1111-111111111111",
+                "message": "Hello",
+            },
+        )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["error"] == expected_class
+    assert data["message"] == ERROR_MESSAGES[expected_class]
+    assert data["retryable"] is retryable
+    assert data["count_before"] == 0
+    assert str(exc) not in response.text
+
+
+def test_retry_when_state_saved(fake_client):
+    client, app = fake_client
+    thread_id = "web-11111111-1111-1111-1111-111111111111"
+    app.state.fake_agent = server.FakeAgent()
+    app.state.fake_agent.fail_next = ConnectionError("network down")
+    app.state.fake_agent.save_before_fail = True
+
+    first = client.post(
+        "/api/chat",
+        json={"thread_id": thread_id, "message": "What is a tool?"},
+    )
+    assert first.status_code == 200
+    first_data = first.json()
+    assert first_data["error"] == "network"
+    assert first_data["count_before"] == 0
+    assert len(app.state.fake_agent.threads[thread_id]) == 1
+
+    second = client.post(
+        "/api/chat",
+        json={
+            "thread_id": thread_id,
+            "message": "What is a tool?",
+            "retry": True,
+            "count_before": first_data["count_before"],
+        },
+    )
+    assert second.status_code == 200
+    second_data = second.json()
+    assert second_data["error"] is None
+    assert "function the model can call" in second_data["reply"]
+    assert second_data["tools"] == ["Looked up a term"]
+
+    calls = app.state.fake_agent.calls
+    assert calls[0]["payload"] is not None
+    assert calls[1]["payload"] is None
+    assert calls[1]["config"]["configurable"]["thread_id"] == thread_id
+    user_messages = [
+        message
+        for message in app.state.fake_agent.threads[thread_id]
+        if getattr(message, "content", "") == "What is a tool?"
+    ]
+    assert len(user_messages) == 1
+
+
+def test_retry_when_state_not_saved(fake_client):
+    client, app = fake_client
+    thread_id = "web-22222222-2222-2222-2222-222222222222"
+    app.state.fake_agent = server.FakeAgent()
+    app.state.fake_agent.fail_next = ConnectionError("network down")
+    app.state.fake_agent.save_before_fail = False
+
+    first = client.post(
+        "/api/chat",
+        json={"thread_id": thread_id, "message": "What is a tool?"},
+    )
+    assert first.status_code == 200
+    first_data = first.json()
+    assert first_data["error"] == "network"
+    assert first_data["count_before"] == 0
+    assert app.state.fake_agent.threads.get(thread_id, []) == []
+
+    second = client.post(
+        "/api/chat",
+        json={
+            "thread_id": thread_id,
+            "message": "What is a tool?",
+            "retry": True,
+            "count_before": first_data["count_before"],
+        },
+    )
+    assert second.status_code == 200
+    second_data = second.json()
+    assert second_data["error"] is None
+    assert "function the model can call" in second_data["reply"]
+
+    calls = app.state.fake_agent.calls
+    assert calls[0]["payload"] is not None
+    assert calls[1]["payload"] is not None
+    assert calls[1]["config"]["configurable"]["thread_id"] == thread_id
+    user_messages = [
+        message
+        for message in app.state.fake_agent.threads[thread_id]
+        if getattr(message, "content", "") == "What is a tool?"
+    ]
+    assert len(user_messages) == 1
+
+
+def test_no_key_in_logs(monkeypatch, caplog):
+    monkeypatch.setenv("GOOGLE_API_KEY", "secret-key-123")
+    assert server.scrub_secrets("bad secret-key-123") == "bad ***"
+    with caplog.at_level("WARNING"):
+        server._log_error("network", Exception("failed with secret-key-123"))
+    assert "secret-key-123" not in caplog.text
+    assert "network" in caplog.text
+    assert "***" in caplog.text
