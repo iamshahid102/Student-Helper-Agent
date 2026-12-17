@@ -1,5 +1,5 @@
 import pytest
-from tools import course_schedule, define_term, study_hours
+from backend.tools import course_schedule, define_term, study_hours
 
 
 def test_schedule_known():

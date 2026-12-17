@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-MODEL_NAME = os.getenv("MODEL_NAME", "google_genai:gemini-3-flash-preview")
+MODEL_NAME = os.getenv("MODEL_NAME", "google_genai:gemini-3.5-flash-lite")
 
 # provider prefix -> environment variable that must be set
 KEY_NAMES = {

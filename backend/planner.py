@@ -2,8 +2,8 @@
 from pydantic import BaseModel, Field
 from langchain.agents import create_agent
 
-from config import MODEL_NAME, check_api_key
-from tools import study_hours
+from .config import MODEL_NAME, check_api_key
+from .tools import study_hours
 
 
 class StudyPlan(BaseModel):

@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-import server
-from ui_helpers import (
+from backend import server
+from backend.ui_helpers import (
     ERROR_MESSAGES,
     classify_error,
     format_hours,
@@ -201,7 +201,7 @@ def test_chat_whitespace_rejected(fake_client):
 
 def test_missing_key_panel(monkeypatch):
     monkeypatch.delenv("UI_FAKE", raising=False)
-    from config import required_key_name
+    from backend.config import required_key_name
 
     key_name = required_key_name()
     assert key_name is not None

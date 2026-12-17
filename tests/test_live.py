@@ -1,7 +1,7 @@
 """Live tests: call the real model. Skipped automatically without an API key."""
 import os
 import pytest
-from config import required_key_name
+from backend.config import required_key_name
 
 pytestmark = pytest.mark.skipif(
     not os.getenv(required_key_name() or "OPENAI_API_KEY"),
@@ -15,7 +15,7 @@ def ask(agent, text, config):
 
 
 def test_agent_tools_and_memory():
-    from agent import build_agent
+    from backend.agent import build_agent
     agent = build_agent()
     cfg = {"configurable": {"thread_id": "pytest-1"}}
     assert "3" in ask(agent, "Hi, I'm Ali. When is the LangChain class?", cfg)
@@ -24,7 +24,7 @@ def test_agent_tools_and_memory():
 
 
 def test_planner_structured_output():
-    from planner import build_planner, StudyPlan
+    from backend.planner import build_planner, StudyPlan
     r = build_planner().invoke(
         {"messages": [{"role": "user", "content": "Plan 3 topics, 1 hour per topic"}]}
     )

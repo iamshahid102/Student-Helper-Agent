@@ -1,6 +1,6 @@
 """Chat with the Student Helper Agent. Type 'exit' to quit."""
-from agent import build_agent
-from utils import extract_text
+from .agent import build_agent
+from .utils import extract_text
 
 
 def main():

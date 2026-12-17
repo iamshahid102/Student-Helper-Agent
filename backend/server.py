@@ -9,13 +9,13 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from ui_helpers import (
+from .ui_helpers import (
     ERROR_MESSAGES,
     RETRYABLE_ERRORS,
     classify_error,
     tool_label,
 )
-from utils import extract_text
+from .utils import extract_text
 
 EMPTY_REPLY_TEXT = "I did not get an answer. Please try again."
 
@@ -55,7 +55,7 @@ def _setup_error():
     if is_fake_mode():
         return None
     try:
-        from config import check_api_key
+        from .config import check_api_key
 
         check_api_key()
     except RuntimeError as exc:
@@ -176,7 +176,7 @@ class FakePlanner:
         if self.invalid_next:
             self.invalid_next = False
             return {"structured_response": None}
-        from planner import StudyPlan
+        from .planner import StudyPlan
 
         plan = StudyPlan(
             topics=["What is an agent?", "Tools in LangChain"],
@@ -190,7 +190,7 @@ class FakePlanner:
 @lru_cache(maxsize=1)
 def _real_agent():
     """Build one real chat agent per server process (keeps InMemorySaver)."""
-    from agent import build_agent
+    from .agent import build_agent
 
     return build_agent()
 
@@ -198,7 +198,7 @@ def _real_agent():
 @lru_cache(maxsize=1)
 def _real_planner():
     """Build one real planner per server process (stateless)."""
-    from planner import build_planner
+    from .planner import build_planner
 
     return build_planner()
 
@@ -272,7 +272,7 @@ def _extract_plan(result):
     if raw is None:
         return None
     try:
-        from planner import StudyPlan
+        from .planner import StudyPlan
 
         if isinstance(raw, StudyPlan):
             plan = raw

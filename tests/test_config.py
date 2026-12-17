@@ -1,5 +1,5 @@
 import pytest
-from config import check_api_key, required_key_name
+from backend.config import check_api_key, required_key_name
 
 
 def test_required_key_name():

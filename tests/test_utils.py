@@ -1,6 +1,6 @@
 import inspect
 
-from utils import extract_text
+from backend.utils import extract_text
 
 
 def test_extract_text_string():
@@ -29,9 +29,9 @@ def test_extract_text_mixed_and_empty():
 
 
 def test_main_uses_shared_extract_text(monkeypatch, capsys):
-    import main
+    from backend import main
 
-    assert "from utils import extract_text" in inspect.getsource(main)
+    assert "from .utils import extract_text" in inspect.getsource(main)
 
     class FakeAgent:
         def invoke(self, payload, config):

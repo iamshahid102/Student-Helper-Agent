@@ -2,8 +2,8 @@
 from langchain.agents import create_agent
 from langgraph.checkpoint.memory import InMemorySaver
 
-from config import MODEL_NAME, check_api_key
-from tools import ALL_TOOLS
+from .config import MODEL_NAME, check_api_key
+from .tools import ALL_TOOLS
 
 SYSTEM_PROMPT = """You are a friendly Agentic AI teacher.
 Use the tools for timings, definitions and study hours.

@@ -34,7 +34,7 @@ They are not developers. They do not read JSON, stack traces, or logs.
 
 ### 1.1 Current state of the code (checked before this revision)
 
-- `config.py`: `MODEL_NAME` from `.env` (default `google_genai:gemini-3-flash-preview`);
+- `config.py`: `MODEL_NAME` from `.env` (default `google_genai:gemini-3.5-flash-lite`);
   `check_api_key()` raises `RuntimeError` with a clear message when a key is missing.
   Key names: `openai` -> `OPENAI_API_KEY`, `anthropic` -> `ANTHROPIC_API_KEY`,
   `google_genai` -> `GOOGLE_API_KEY`.
@@ -821,7 +821,7 @@ React.js (Vite) frontend at `http://localhost:5173` with a local FastAPI backend
 
 | ID | Requirement | Acceptance criteria |
 |----|-------------|---------------------|
-| UI-FR1 | Web UI entry point | Start the backend with `uvicorn server:app --port 8000` and the frontend with `npm run dev` in `frontend/`. The React page loads at `http://localhost:5173` and shows the heading "Student Helper". With a valid key, the chat input is enabled. |
+| UI-FR1 | Web UI entry point | Start the backend with `uvicorn backend.server:app --port 8000` and the frontend with `npm run dev` in `frontend/`. The React page loads at `http://localhost:5173` and shows the heading "Student Helper". With a valid key, the chat input is enabled. |
 | UI-FR2 | Empty state | A fresh session shows the welcome text and exactly 4 example chips. The message list is empty. "New chat" is disabled. |
 | UI-FR3 | Example prompt chips | Clicking chip 1, 2, or 3 sends its full text as one user message and starts one normal chat turn. Clicking chip 4 turns plan mode on and sends its text to the planner (UI-FR20). Chips are hidden once at least one message exists. |
 | UI-FR4 | Send a message | Typing text and pressing Enter, or clicking the built-in send icon, adds one user bubble, clears the input, and starts one turn. Whitespace-only input does not send. |
@@ -892,7 +892,7 @@ and React Testing Library with a mocked API.
 ### 16.2 Manual test cases (need a running app)
 Each test is independent. Set up its own preconditions before you start.
 Use a terminal with the project venv active, the backend running with
-`uvicorn server:app --port 8000`, and the frontend running with `npm run dev` in
+`uvicorn backend.server:app --port 8000`, and the frontend running with `npm run dev` in
 `frontend/`. Unless a case says otherwise, the app is open at
 `http://localhost:5173` with an empty chat.
 
@@ -942,11 +942,11 @@ working at every milestone.
 
 | Milestone | Scope | Done when |
 |-----------|-------|-----------|
-| **M1 — Helpers + chat shell with fake agent** | Create `utils.py` with `extract_text`; change `main.py` to import and use it. Replace `streamlit` with `fastapi` and `uvicorn` in `requirements.txt` (F2 package name is already fixed). Create `ui_helpers.py` (`tool_label`, `classify_error`, `format_hours`). Create `server.py` FastAPI backend with chat/plan endpoints and a `UI_FAKE=1` fake agent/planner. Create React.js app in `frontend/` (Vite): header, empty state with 4 chips, message list, React chat input with icon send button, palette light/dark via `prefers-color-scheme`, basic labels and keyboard. Write `tests/test_utils.py`, `tests/test_ui.py` (backend and helper tests with fakes), and React component tests. | No-key tests pass (`pytest tests/test_utils.py tests/test_ui.py tests/test_tools.py tests/test_config.py` and `npm test` in `frontend/`). Backend (`uvicorn server:app --port 8000`) and frontend (`npm run dev` in `frontend/`) start with the fake agent; MT1 and MT20 pass. `python main.py` still works as before (shared `extract_text`). |
-| **M2 — Real agent + memory + New chat** | Connect the cached `build_agent()` in `server.py`; `thread_id` in React state sent with each chat request; loading indicator; tool chips; reply text through `extract_text`; "New chat" reset and button state; add the prompt line "Reply in plain text only." to `agent.py` (17.2). | MT2–MT7 pass. Automated memory, new-chat, and tool-chip tests pass with the fake agent. `python main.py` still shows the same CLI behavior. |
+| **M1 — Helpers + chat shell with fake agent** | Create `utils.py` with `extract_text`; change `main.py` to import and use it. Replace `streamlit` with `fastapi` and `uvicorn` in `requirements.txt` (F2 package name is already fixed). Create `ui_helpers.py` (`tool_label`, `classify_error`, `format_hours`). Create `server.py` FastAPI backend with chat/plan endpoints and a `UI_FAKE=1` fake agent/planner. Create React.js app in `frontend/` (Vite): header, empty state with 4 chips, message list, React chat input with icon send button, palette light/dark via `prefers-color-scheme`, basic labels and keyboard. Write `tests/test_utils.py`, `tests/test_ui.py` (backend and helper tests with fakes), and React component tests. | No-key tests pass (`pytest tests/test_utils.py tests/test_ui.py tests/test_tools.py tests/test_config.py` and `npm test` in `frontend/`). Backend (`uvicorn backend.server:app --port 8000`) and frontend (`npm run dev` in `frontend/`) start with the fake agent; MT1 and MT20 pass. `python -m backend.main` still works as before (shared `extract_text`). |
+| **M2 — Real agent + memory + New chat** | Connect the cached `build_agent()` in `server.py`; `thread_id` in React state sent with each chat request; loading indicator; tool chips; reply text through `extract_text`; "New chat" reset and button state; add the prompt line "Reply in plain text only." to `agent.py` (17.2). | MT2–MT7 pass. Automated memory, new-chat, and tool-chip tests pass with the fake agent. `python -m backend.main` still shows the same CLI behavior. |
 | **M3 — Errors + Try again** | Setup panel for missing key; wire `classify_error` for 401/403, 404, 429, network, and generic; fixed error bubbles; [Try again] only for retryable cases; state-aware retry (8.5, Option A); plan-mode error reuse; key-scrubbed logging. API returns only error classes and fixed messages. Add classifier and retry tests (backend and React). | MT10–MT13 and MT19 pass. Classifier and retry tests pass (no duplicate in fake thread memory). Verify `invoke(None, config)` resume on the installed LangGraph version; if it fails, apply Option B fallback (8.5) and record it. |
 | **M4 — Study plan mode** | "Study plan" toggle and active state; placeholder change; chip 4 wiring; cached or per-call `build_planner()` in `server.py`; plan card (7.6); plan failure bubble; plan mode rules (D13); plan retry. Add plan tests (backend and React). | MT8 and MT9 pass. Plan mode rules tests pass (success -> off; failure -> stays on; 429 -> stays on with [Try again]). Plan card tests pass. |
-| **M5 — Docs + final test pass** | Update `README.md` (web UI run steps, `GOOGLE_API_KEY`/OpenAI note, `UI_FAKE=1` test mode, test commands). Update `SPEC.md` tech stack (F3). Update `.env.example` (F4: add `GOOGLE_API_KEY` and Gemini `MODEL_NAME` example). Final pass of all automated tests and manual MTs. Security checklist (Section 14). | All UI-FRs checked. README steps run as written. `python main.py` works unchanged. All no-key tests pass. Manual test results recorded. |
+| **M5 — Docs + final test pass** | Update `README.md` (web UI run steps, `GOOGLE_API_KEY`/OpenAI note, `UI_FAKE=1` test mode, test commands). Update `SPEC.md` tech stack (F3). Update `.env.example` (F4: add `GOOGLE_API_KEY` and Gemini `MODEL_NAME` example). Final pass of all automated tests and manual MTs. Security checklist (Section 14). | All UI-FRs checked. README steps run as written. `python -m backend.main` works unchanged. All no-key tests pass. Manual test results recorded. |
 
 ### 17.2 Exact system prompt change (M2)
 Current `SYSTEM_PROMPT` in `agent.py` has 3 lines. Add one line at the end:
@@ -963,9 +963,16 @@ No other prompt change in v1.
 ### 17.3 File layout after approval
 ```
 student-helper/
-  utils.py                     # NEW: extract_text(content), shared by main.py and server.py
-  ui_helpers.py                # NEW: tool_label, classify_error, format_hours
-  server.py                    # NEW: FastAPI backend (chat/plan endpoints, cached agent, fakes)
+  backend/                     # NEW: Python backend package
+    __init__.py                # NEW: backend package marker
+    utils.py                   # NEW: extract_text(content), shared by main.py and server.py
+    ui_helpers.py              # NEW: tool_label, classify_error, format_hours
+    server.py                  # NEW: FastAPI backend (chat/plan endpoints, cached agent, fakes)
+    agent.py                   # SMALL EDIT: add one prompt line (17.2)
+    config.py                  # existing: settings + API key check
+    tools.py                   # existing: 3 tools
+    planner.py                 # existing: StudyPlan + build_planner()
+    main.py                    # SMALL EDIT: import and use extract_text (same CLI behavior)
   frontend/                    # NEW: React.js + Vite app
     package.json               # NEW: React, Vite, Vitest, Testing Library scripts/deps
     vite.config.js             # NEW: dev server + proxy to FastAPI
@@ -976,8 +983,6 @@ student-helper/
     src/App.test.jsx           # NEW: React Testing Library flow tests
   tests/test_utils.py          # NEW: extract_text tests + shared use in main.py
   tests/test_ui.py             # NEW: backend/helper tests, retry, plan, fake API flow tests
-  main.py                      # SMALL EDIT: import and use extract_text (same CLI behavior)
-  agent.py                     # SMALL EDIT: add one prompt line (17.2)
   requirements.txt             # EDIT: add fastapi, uvicorn; remove streamlit
   SPEC.md                      # EDIT: fix tech stack names (F3)
   .env.example                 # EDIT: add GOOGLE_API_KEY and Gemini example (F4)
