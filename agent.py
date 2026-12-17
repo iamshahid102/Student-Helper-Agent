@@ -7,7 +7,8 @@ from tools import ALL_TOOLS
 
 SYSTEM_PROMPT = """You are a friendly Agentic AI teacher.
 Use the tools for timings, definitions and study hours.
-Keep answers short and simple for beginners."""
+Keep answers short and simple for beginners.
+Reply in plain text only."""
 
 
 def build_agent():

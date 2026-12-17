@@ -52,8 +52,8 @@ They are not developers. They do not read JSON, stack traces, or logs.
 
 | ID | Finding | Fix plan |
 |----|---------|----------|
-| F1 | `utils.py` does **not** exist in the project folder. `main.py` does **not** import `extract_text`; it prints `result["messages"][-1].content` directly. | Create `utils.py` with `extract_text(content)` and update `main.py` to use it. CLI printed behavior stays the same. Milestone M1. |
-| F2 | `requirements.txt` had `langchain-google_genai>=1.0` (underscore) in the first review. The correct PyPI package for Gemini is `langchain-google-genai` (hyphen). The owner updated the file during this revision; it now lists `langchain-google-genai>=1.0`. | Rename done by the owner. Only add `streamlit` to `requirements.txt`. Milestone M1. |
+| F1 | `utils.py` did not exist in the project folder. `main.py` did not import `extract_text`; it printed `result["messages"][-1].content` directly. | Create `utils.py` with `extract_text(content)` and update `main.py` and the backend (`server.py`) to use it. CLI printed behavior stays the same. Milestone M1. |
+| F2 | `requirements.txt` had `langchain-google_genai>=1.0` (underscore) in the first review. The correct PyPI package for Gemini is `langchain-google-genai` (hyphen). The owner updated the file; it now lists `langchain-google-genai>=1.0`. | Rename done. For the React UI stack, add backend deps (`fastapi`, `uvicorn`) to `requirements.txt` and React/Vite deps in `frontend/package.json`. Milestone M1. |
 | F3 | `SPEC.md` tech stack mentions `langchain-openai`, but the code default is Gemini and `requirements.txt` has the Gemini package. | Fix the tech stack text: Gemini (`langchain-google-genai`) primary, OpenAI (`langchain-openai`) optional. Milestone M5. |
 | F4 | `.env.example` shows only `OPENAI_API_KEY` and OpenAI/Anthropic model examples. It has no `GOOGLE_API_KEY` or Gemini model example, but the default model needs `GOOGLE_API_KEY`. | Add `GOOGLE_API_KEY` and a Gemini `MODEL_NAME` example. Milestone M5. |
 | F5 | `planner.py` has no checkpointer. | Accepted: planner stays stateless (D-OQ5). |
@@ -101,7 +101,7 @@ They are not developers. They do not read JSON, stack traces, or logs.
 - Light and dark mode, following the system setting.
 - Basic accessibility: keyboard use, readable contrast, clear labels.
 - Small test suite that runs without an API key (fake agent and fake planner).
-- Local run only: `streamlit` on localhost.
+- Local run only: React.js frontend and Python API backend on localhost.
 
 ### Out of scope (later)
 - Token-by-token streaming of replies (see "Later" in 8.2).
@@ -113,7 +113,7 @@ They are not developers. They do not read JSON, stack traces, or logs.
 - Non-English UI, right-to-left layout.
 - Analytics, telemetry, feedback ratings.
 - Full WCAG 2.1 AA audit and screen reader testing with NVDA or Narrator.
-- Custom ARIA roles, focus tricks, or motion control that need custom JS.
+- Extra ARIA beyond 10.2 (for example rich screen-reader descriptions for the plan card).
 - Mobile app (native).
 
 ---
@@ -127,15 +127,15 @@ choices D1–D13 from the first draft are kept and updated. These are fixed for 
 
 | ID | Topic | Decision |
 |----|-------|----------|
-| D-OQ1 | `utils.py` and `extract_text` | `utils.py` does not exist now (F1). Create `utils.py` with `extract_text(content)` there, **not** in `ui_helpers.py`. `main.py` and `app.py` both import it from `utils.py`. Shared function, one copy. |
-| D-OQ2 | UI framework | Approved: Streamlit. Add the `streamlit` dependency in M1. |
+| D-OQ1 | `utils.py` and `extract_text` | `utils.py` did not exist (F1). Create `utils.py` with `extract_text(content)` there, **not** in `ui_helpers.py`. `main.py` and the API backend (`server.py`) both import it from `utils.py`. Shared function, one copy. |
+| D-OQ2 | UI stack | Approved: React.js frontend (Vite) with a Python 3 FastAPI backend. Streamlit is removed. Add `fastapi` and `uvicorn` to `requirements.txt`, and React/Vite deps to `frontend/package.json` in M1. |
 | D-OQ3 | Plan mode entry | Approved: explicit "Study plan" button (D5-A). |
 | D-OQ4 | Streaming | No streaming in v1. Use a full reply with a typing indicator. Streaming is under "Later" (8.2). |
 | D-OQ5 | Planner memory | Planner stays stateless: one-shot, no chat history. |
 | D-OQ6 | Memory cleanup | Approved as is. Old threads stay in `InMemorySaver` until the server stops. "New chat" does not delete old thread memory. |
 | D-OQ7 | Refresh behavior | Approved: page refresh = new empty chat (new `thread_id`). |
 | D-OQ8 | Deployment | Local only on localhost. No public deployment in v1. |
-| D-OQ9 | Model providers | Gemini (`google_genai`) is primary. OpenAI is optional. F2 (package name) is already fixed in `requirements.txt`. `streamlit` is added in M1. F3 (`SPEC.md`) and F4 (`.env.example`) are fixed in M5. |
+| D-OQ9 | Model providers | Gemini (`google_genai`) is primary. OpenAI is optional. F2 (package name) is already fixed in `requirements.txt`. FastAPI/uvicorn and React/Vite deps are added in M1. F3 (`SPEC.md`) and F4 (`.env.example`) are fixed in M5. |
 | D-OQ10 | Language | English UI labels only. |
 | D-OQ11 | System prompt line | Approved: add exactly one line, `Reply in plain text only.`, as the fourth line of `SYSTEM_PROMPT` in `agent.py`. Exact prompt shown in 17.2. |
 | D-OQ12 | Example prompts | The 4 example prompts in 7.7 are approved. |
@@ -152,7 +152,7 @@ choices D1–D13 from the first draft are kept and updated. These are fixed for 
 | D6 | Tool details | Friendly chips only; no raw tool arguments or outputs in chat (7.5). |
 | D7 | Reply display | Full reply only in v1. Streaming is "Later" (8.2). |
 | D8 | Error text source | Fixed messages chosen by one small helper `classify_error` (8.4). |
-| D9 | Theme control | Follow system; theme switch lives in the framework settings menu (9.4). |
+| D9 | Theme control | Follow system via CSS `prefers-color-scheme`; no custom toggle in v1 (9.4). |
 | D10 | `thread_id` storage | Session state only (13). |
 | D11 | Try again with checkpointer | Inspect thread state, then resume without re-adding the user message if it was saved; otherwise resend normally (8.5). |
 | D12 | When [Try again] shows | Only for rate limit (429), network error, and other model errors. Not for missing key, invalid key (401/403), model not found (404), or plan failure (8.4). |
@@ -337,12 +337,11 @@ Mobile rules:
 - Text is left-aligned, line height 1.5, long words wrap (no horizontal scroll).
 
 ### 7.3 Input box
-- Framework chat input pinned at the bottom; placeholder:
+- React input box pinned at the bottom; placeholder:
   "Ask about class times, terms, or study hours...".
-- The framework gives the input a built-in **icon send button** (no text).
-  v1 accepts this icon button (D3). There is no separate "Send" text button.
-  Where the framework allows, give the icon an accessible name or tooltip
-  such as "Send message" (best effort, UI-FR27).
+- The input has an **icon send button** (no text), built in React.
+  v1 uses this icon button (D3). There is no separate "Send" text button.
+  Give the icon an accessible name and tooltip "Send message" (UI-FR27).
 - Pressing Enter sends.
 - Empty or whitespace-only messages do not send.
 - While a reply runs, the whole chat input is disabled. A second send is not
@@ -352,7 +351,7 @@ Mobile rules:
 ### 7.4 Loading / typing indicator
 - Shown as the last item in the message list while a model call runs.
 - Text: "Assistant is thinking...". Optional pulsing dots use CSS only; under
-  `prefers-reduced-motion` they stay still (best effort, UI-FR31).
+  `prefers-reduced-motion` they stay still (UI-FR31).
 - Removed when the reply, plan card, or error appears.
 - The chat input is disabled during this time.
 
@@ -402,7 +401,7 @@ Mobile rules:
 - Enabled when there is at least one message or an error bubble.
 - On click: clear visible messages, clear last error, clear retry state, turn plan
   mode OFF, create a new `thread_id`, show the empty state. Input gets focus
-  where Streamlit allows (best effort). No confirmation dialog in v1.
+  (UI-FR26). No confirmation dialog in v1.
 
 ### 7.9 "Study plan" button
 - In the header. A toggle button: the active state uses text and border/fill,
@@ -560,7 +559,7 @@ thread, and must not add a second visible user bubble.
 
 ### 8.8 Long conversations
 - The message list scrolls to the newest message after each reply (smooth scroll
-  only where the framework allows and not under reduced motion).
+  except under reduced motion).
 - No pagination or trimming in v1.
 - Long replies wrap inside the bubble; the page never scrolls sideways.
 
@@ -616,8 +615,9 @@ Contrast rules:
 - Breakpoints: mobile < 640 px, tablet 640–1023 px, desktop >= 1024 px.
 
 ### 9.4 Light and dark mode
-- Default: follow the operating system / browser preference (D9).
-- The framework settings menu switches the theme. No custom toggle in v1.
+- Default: follow the operating system / browser preference via CSS
+  `prefers-color-scheme` (D9).
+- No custom toggle in v1.
 - All colors come from the palette tokens above in both modes.
 - No pure black or pure white text on the opposite extreme.
 
@@ -626,8 +626,8 @@ Contrast rules:
 ## 10. Accessibility (Basics)
 
 v1 keeps accessibility to the basics. This is not a full WCAG 2.1 AA claim.
-Streamlit owns most of the page structure (the DOM). We keep the framework
-defaults and add small CSS only.
+React builds the page structure (the DOM), and we own the markup and CSS, so
+focus control, ARIA roles, and reduced motion are required in v1.
 
 ### 10.1 Basics in v1 (must pass)
 - **Keyboard:** every control (chips, "Study plan", "New chat", chat input, send
@@ -639,34 +639,23 @@ defaults and add small CSS only.
 - **Clear labels:** one page heading `h1` "Student Helper"; visible "You" and
   "Assistant" labels on messages; visible text on header and error buttons
   ("New chat", "Study plan", "Try again"); errors start with "[!]"; the loading
-  indicator shows its text; icon-only send button has an accessible name or
-  tooltip where the framework allows.
+  indicator shows its text; the icon-only send button has the accessible name
+  and tooltip "Send message".
 - **Zoom and reflow:** at 200% zoom and 360 px width, content stacks and no text
   is cut off; no horizontal scroll.
 
-### 10.2 Best effort (may be limited by Streamlit)
-These requirements are marked "(best effort)" in Section 15. If a check fails
-because of a framework limit, record it under 10.3 instead of writing custom JS.
-- **Focus control:** chat input gets focus on first load, after "New chat", and
-  after a reply, where Streamlit allows focus control.
-- **ARIA details:** where Streamlit allows, the send icon has an accessible name,
-  the typing indicator is a polite status region (`role="status"`,
-  `aria-live="polite"`), and error bubbles use an alert role.
+### 10.2 Required details in v1
+- **Focus control:** the chat input has focus on first load, after "New chat",
+  and after a reply.
+- **ARIA details:** the send icon has accessible name "Send message", the typing
+  indicator is a polite status region (`role="status"`, `aria-live="polite"`),
+  and error bubbles use `role="alert"`.
 - **Reduced motion:** typing dots and smooth scroll stop under
-  `prefers-reduced-motion: reduce` where CSS/framework allows.
+  `prefers-reduced-motion: reduce`.
 
-### 10.3 Known framework limits (accepted in v1)
-- **DOM and roles:** Streamlit builds the message list, chat input, and buttons.
-  We cannot set arbitrary ARIA roles or live regions without custom components
-  or JavaScript. We rely on framework defaults and small CSS.
-- **Focus:** Streamlit may not move focus to the chat input on page load or after
-  a rerun. If it does not, accept it and tell the user to click the input.
-  Do not add JavaScript hacks in v1.
-- **Animation:** the framework's own spinner or scroll behavior may not respond
-  to `prefers-reduced-motion`. Custom pulsing dots are CSS-only and must stop
-  under reduced motion. If framework animation remains, accept it.
-- **Custom HTML/CSS:** any custom CSS must not remove labels, hide focus rings,
-  or break keyboard order. Keep CSS to colors, spacing, sizes, and simple borders.
+### 10.3 Known browser limits (accepted in v1)
+- No known limit is accepted. If a real browser quirk appears during testing,
+  record it here with the workaround.
 
 ### 10.4 Later (out of scope for v1)
 - Screen reader testing with NVDA or Narrator.
@@ -696,8 +685,8 @@ These rules apply to all text the UI shows.
 6. **Friendly error voice.** Say what happened and what to do. No blame words.
    Use the exact texts in 8.4.
 7. **Consistent labels.** "You" and "Assistant" on messages. Buttons: "New chat",
-   "Study plan", "Try again". The input placeholder from 7.3 or 7.9. The send
-   icon uses a tooltip or accessible name "Send message" where the framework allows.
+   "Study plan", "Try again".    The input placeholder from 7.3 or 7.9. The send
+   icon uses the accessible name and tooltip "Send message".
 8. **No secrets or internal paths** in any visible text. Error messages never
    show server file paths, stack traces, or API key values.
 9. **Unicode and mixed input.** Arabic or other Unicode text in user messages
@@ -709,60 +698,73 @@ These rules apply to all text the UI shows.
 
 ## 12. Technical Approach
 
-**Decision (D-OQ2): Streamlit.** Approved. It is a small Python project with no
-frontend build tools, and Streamlit gives chat components, session state, and a
-test harness out of the box. This section keeps the comparison for the record.
+**Decision (D-OQ2): React.js frontend (Vite) + Python 3 FastAPI backend.**
+Streamlit is replaced by React.js for the UI. React runs in the browser and
+talks to a small local FastAPI server that owns the LangChain agent, planner,
+and API key. This section keeps the comparison for the record.
 
-| | Option A: Streamlit (chosen) | Option B: Gradio | Option C: FastAPI + HTML/JS |
+| | Option A: React.js + FastAPI (chosen) | Option B: Streamlit | Option C: Gradio |
 |---|---|---|---|
-| Language | Pure Python | Pure Python | Python backend + JS/HTML/CSS |
-| Chat UI out of the box | Built-in chat message, chat input, loading | Built-in `ChatInterface` | Build it yourself |
-| Fit with beginner project | High: one `app.py`, simple state | High: one `app.py` | Medium: many files, two languages |
-| Session state | `st.session_state` per browser session | `gr.State` per session | Server session store + cookies |
-| Accessibility defaults | Good keyboard and label defaults | Good defaults | Must build and test everything |
-| Tests without a browser | `AppTest` (built-in) | Limited | API tests + browser tests |
-| Extra deps to add | `streamlit` | `gradio` | `fastapi`, `uvicorn` |
+| Language | Python backend + JS/JSX/CSS frontend | Pure Python | Pure Python |
+| Chat UI out of the box | Build it in React | Built-in chat components | Built-in `ChatInterface` |
+| Fit with beginner project | Medium: frontend + backend folders | High: one `app.py` | High: one `app.py` |
+| Session state | React component state + browser `crypto.randomUUID()` | `st.session_state` | `gr.State` |
+| Accessibility defaults | We control DOM, roles, and focus in React | Good defaults | Good defaults |
+| Tests without a browser | `pytest` API tests + `Vitest` + React Testing Library | `AppTest` | Limited |
+| Extra deps to add | `fastapi`, `uvicorn`; React, Vite, Vitest | `streamlit` | `gradio` |
 
 **Minimal changes to existing code (allowed, keep tiny):**
-1. `utils.py` (new): `extract_text(content)` shared by `main.py` and `app.py`.
+1. `utils.py` (new): `extract_text(content)` shared by `main.py` and `server.py`.
 2. `main.py` (small edit): import `extract_text` from `utils.py` and print
    `extract_text(result["messages"][-1].content)`. Same CLI behavior as before.
 3. `agent.py` (small edit): add the fourth system prompt line
    `Reply in plain text only.`
-4. `requirements.txt` (edit): add `streamlit` (minimum version pinned at install
-   time). The Gemini package name is already correct (`langchain-google-genai`).
-5. `app.py` (new): the Streamlit UI.
-6. `ui_helpers.py` (new): `tool_label`, `classify_error`, `format_hours`,
-   `new_thread_id`. **No** `extract_text` here (D-OQ1).
-7. `tests/test_utils.py`, `tests/test_ui.py` (new).
-8. `README.md` (edit): add "Run the web UI", env vars, test commands.
-9. `SPEC.md` (edit): fix tech stack package names (F3).
-10. `.env.example` (edit): add `GOOGLE_API_KEY` and Gemini example (F4).
-11. Do **not** change `tools.py`, `config.py`, or `planner.py` logic.
+4. `requirements.txt` (edit): add `fastapi` and `uvicorn` (minimum versions
+   pinned at install time). Remove `streamlit`. The Gemini package name is
+   already correct (`langchain-google-genai`).
+5. `server.py` (new): FastAPI backend. Endpoints for chat and plan calls. Holds
+   the cached agent and planner; returns reply text, tool chip labels, plan data,
+   or an error class. Never returns raw exceptions or keys.
+6. `ui_helpers.py` (new): `tool_label`, `classify_error`, `format_hours`.
+   **No** `extract_text` here (D-OQ1).
+7. `frontend/` (new): React.js app built with Vite (see 17.3).
+8. `tests/test_utils.py`, `tests/test_ui.py` (new): backend/API tests with fake
+   agent and planner. `frontend/src/*.test.jsx` (new): React component tests.
+9. `README.md` (edit): add "Run the web UI", env vars, test commands.
+10. `SPEC.md` (edit): fix tech stack package names (F3).
+11. `.env.example` (edit): add `GOOGLE_API_KEY` and Gemini example (F4).
+12. Do **not** change `tools.py`, `config.py`, or `planner.py` logic.
 
 **How the UI uses the agent:**
-- Create one chat agent per server process (cached resource) so the
-  `InMemorySaver` persists across UI reruns. The planner can be created per call
-  or cached the same way (it is stateless).
-- On each send: call `agent.invoke({"messages": [{"role": "user", "content": text}]}`,
-  `{"configurable": {"thread_id": current_thread_id}})`.
-- Retry uses the state-aware rule in 8.5.
-- Both agents come from one small function in `app.py` that returns the real
-  objects, or fakes when `UI_FAKE=1` (7.10). Tests replace this function with fakes.
-- Keep display messages in session state as a list of typed entries:
+- The FastAPI backend creates one chat agent per server process (cached in app
+  state) so the `InMemorySaver` persists across requests. The planner can be
+  created per call or cached the same way (it is stateless).
+- On each send, React calls `POST /api/chat` with
+  `{"thread_id": current_thread_id, "message": text}`. The backend calls
+  `agent.invoke({"messages": [{"role": "user", "content": text}]}`,
+  `{"configurable": {"thread_id": thread_id}})`.
+- In plan mode, React calls `POST /api/plan` with `{"message": text}` only. The
+  backend calls `build_planner()` with no history.
+- Retry uses the state-aware rule in 8.5 on the backend.
+- Both agents come from one small loader in `server.py` that returns the real
+  objects, or fakes when `UI_FAKE=1` (7.10). Tests replace this loader with fakes
+  or override the FastAPI dependency.
+- Keep display messages in React state as a list of typed entries:
   `{"role": "user" | "assistant", "kind": "text" | "plan" | "error", "text": ...,
-  "tools": [...], "plan": StudyPlan | None}`.
+  "tools": [...], "plan": StudyPlan | null}`.
 - Only read the messages produced in this turn to build chips and the visible
-  reply. Use `extract_text` for all reply text.
+  reply. Use `extract_text` for all reply text. Display text is rendered as a
+  React text node (auto-escaped), never as raw HTML.
 
 ---
 
 ## 13. Data and Session Handling
 
-- **`thread_id`:** generated with `uuid4()` once when a browser session starts.
-  Stored in session state only (D10). Format: `web-<uuid4>`.
-- **Session scope:** one browser tab/connection is one session. Page refresh
-  starts a new session, a new `thread_id`, and an empty chat (D-OQ7).
+- **`thread_id`:** generated with `crypto.randomUUID()` once when the React chat
+  page loads. Stored in React state only (D10), not in cookies or local storage.
+  Format: `web-<uuid4>`.
+- **Session scope:** one browser tab is one session. Page refresh starts a new
+  session, a new `thread_id`, and an empty chat (D-OQ7).
 - **Two tabs:** different `thread_id`s, so memory is separate.
 - **New chat:** clears visible messages, errors, retry state, and turns plan mode
   off; creates a new `thread_id`. Old threads stay in the agent's in-memory
@@ -770,9 +772,9 @@ test harness out of the box. This section keeps the comparison for the record.
   again from the UI.
 - **Planner:** stateless. Each plan request sends only the current user text to
   `build_planner()`. No `thread_id`, no history (D-OQ5).
-- **No disk storage:** no chat logs, no saved sessions, no extra cookies beyond
-  what the framework needs for the live connection. Server restart clears memory.
-- **In-memory only:** chat history lives in session state and `InMemorySaver` in
+- **No disk storage:** no chat logs, no saved sessions, no cookies. Server
+  restart clears backend memory.
+- **In-memory only:** chat history lives in React state and `InMemorySaver` in
   server RAM.
 - **Server restart while a page is open:** the old `thread_id` has no memory.
   The chat keeps working with the same id; the agent just will not remember
@@ -784,22 +786,25 @@ test harness out of the box. This section keeps the comparison for the record.
 
 - **Keys only in `.env`.** `config.py` loads `.env` on the server. `.env` stays
   in `.gitignore`. `.env.example` has placeholders only.
-- **Keys never reach the browser.** All model calls run in the Python server.
-  No API key, and no provider URL containing a key, is placed in HTML, visible
-  text, browser responses, WebSocket messages, or error text.
+- **Keys never reach the browser.** All model calls run in the Python FastAPI
+  server. No API key, and no provider URL containing a key, is placed in HTML,
+  React bundles, API responses, visible text, or error text.
 - **Keys never go to logs.** UI error handling logs only the error class and a
   short safe message. Before logging, a scrubber replaces any known key value
   from the environment with `***`. Never print the environment or config.
-- **Do not display raw exceptions.** Show only the messages in 8.4. The raw
-  exception goes to the server console after scrubbing.
+- **Do not display raw exceptions.** The API returns only an error class and
+the fixed message from 8.4. The raw exception goes to the server console after
+scrubbing.
 - **Do not echo secrets from user input.** If a user pastes a key-like string in
   chat, the UI shows it as their message only; it is not logged and goes only to
   the normal model call.
-- **Server binding (v1):** localhost only (default Streamlit port 8501). Do not
-  expose to a public or shared network in v1 (D-OQ8). Public use needs a new
-  spec with HTTPS, auth, and a security review.
-- **Dependencies:** add only `streamlit` to `requirements.txt`. The Gemini
-  package name is already correct. No CDN scripts, no remote fonts in v1.
+- **Server binding (v1):** localhost only. FastAPI binds `127.0.0.1` on port
+  8000; Vite dev server binds localhost on port 5173. Do not expose to a public
+  or shared network in v1 (D-OQ8). Public use needs a new spec with HTTPS, auth,
+  and a security review.
+- **Dependencies:** add `fastapi` and `uvicorn` to `requirements.txt`; React,
+  Vite, and test packages live in `frontend/package.json` with a lockfile. The
+  Gemini package name is already correct. No CDN scripts, no remote fonts in v1.
 - **Checklist for sign-off (manual, MT19):**
   1. Search page source and browser dev tools responses for the first 8
      characters of the real key: must not appear.
@@ -810,12 +815,13 @@ test harness out of the box. This section keeps the comparison for the record.
 
 ## 15. Functional Requirements
 
-Style follows `SPEC.md`. Each row is testable. "(best effort)" means Streamlit
-may limit it; accepted limits are listed in 10.3.
+Style follows `SPEC.md`. Each row is testable and required. The UI runs as a
+React.js (Vite) frontend at `http://localhost:5173` with a local FastAPI backend at
+`http://localhost:8000`.
 
 | ID | Requirement | Acceptance criteria |
 |----|-------------|---------------------|
-| UI-FR1 | Web UI entry point | `streamlit run app.py` starts and serves the chat page on localhost:8501. The page shows the heading "Student Helper". With a valid key, the chat input is enabled. |
+| UI-FR1 | Web UI entry point | Start the backend with `uvicorn server:app --port 8000` and the frontend with `npm run dev` in `frontend/`. The React page loads at `http://localhost:5173` and shows the heading "Student Helper". With a valid key, the chat input is enabled. |
 | UI-FR2 | Empty state | A fresh session shows the welcome text and exactly 4 example chips. The message list is empty. "New chat" is disabled. |
 | UI-FR3 | Example prompt chips | Clicking chip 1, 2, or 3 sends its full text as one user message and starts one normal chat turn. Clicking chip 4 turns plan mode on and sends its text to the planner (UI-FR20). Chips are hidden once at least one message exists. |
 | UI-FR4 | Send a message | Typing text and pressing Enter, or clicking the built-in send icon, adds one user bubble, clears the input, and starts one turn. Whitespace-only input does not send. |
@@ -826,7 +832,7 @@ may limit it; accepted limits are listed in 10.3.
 | UI-FR9 | New chat resets memory | Clicking "New chat" clears visible messages and errors, creates a new `thread_id`, shows the empty state, and turns plan mode off. Asking "What's my name?" after that does not contain the earlier name. |
 | UI-FR10 | New chat button state | "New chat" is disabled when the chat is empty and enabled when it has at least one message or error bubble. |
 | UI-FR11 | Tool status chips | When the turn calls `course_schedule`, `define_term`, or `study_hours`, the assistant bubble shows the matching friendly chip from 7.5 above the answer. Unknown tool names show "Used a helper tool". Raw tool arguments and outputs are not visible. |
-| UI-FR12 | Shared `extract_text` helper | `utils.py` exists and defines `extract_text(content)`. `main.py` and `app.py` both import it. String content returns unchanged. A list of content blocks returns only the `text` of blocks with `type == "text"`, joined in order. Unit tests cover string, block list, mixed blocks, and empty list. The CLI still prints plain text. |
+| UI-FR12 | Shared `extract_text` helper | `utils.py` exists and defines `extract_text(content)`. `main.py` and `server.py` both import it. String content returns unchanged. A list of content blocks returns only the `text` of blocks with `type == "text"`, joined in order. Unit tests cover string, block list, mixed blocks, and empty list. The CLI still prints plain text. |
 | UI-FR13 | Missing API key | When the required key is not set, the page shows the setup panel with the exact message from `check_api_key()` and the line "Then restart the app." No traceback shows. The chat input is disabled. |
 | UI-FR14 | Invalid API key (401/403) | A model error with status 401 or 403, or an invalid-key message, shows the error bubble "The API key looks invalid. Check the key in your .env file and restart the app." with no [Try again] button. No raw error text shows. |
 | UI-FR15 | Model not found (404) | A model error with status 404, or a model-not-found message, shows the error bubble "The model name was not found. Check MODEL_NAME in your .env file." with no [Try again] button. No raw error text shows. |
@@ -840,12 +846,12 @@ may limit it; accepted limits are listed in 10.3.
 | UI-FR23 | Plan requests do not change chat memory | A plan request and its result appear in the message list but do not change the chat agent's memory. After a successful plan, asking "What's my name?" still returns the name told earlier in the chat. |
 | UI-FR24 | Light and dark theme | With the system in light mode the light palette is used; in dark mode the dark palette is used. Text contrast is at least 4.5:1 and border/focus contrast is at least 3:1 in both modes (checked with a contrast tool). |
 | UI-FR25 | Keyboard basics | Every control is reachable with Tab in a logical order and shows a visible focus indicator. Buttons work with Enter and Space. Enter sends from the chat input. |
-| UI-FR26 | Focus control (best effort) | The chat input has focus when the page loads and after "New chat" and after a reply, where Streamlit allows focus control. An accepted limit in 10.3 applies if Streamlit does not focus the input by itself. |
-| UI-FR27 | Clear labels (ARIA part is best effort) | The page has one `h1` "Student Helper". Messages show visible "You" and "Assistant" labels. Header and error buttons show visible text ("New chat", "Study plan", "Try again"). Errors start with "[!]". The loading indicator shows its text. Where Streamlit allows, the send icon has an accessible name or tooltip "Send message", the indicator is a polite status region, and errors use an alert role. |
+| UI-FR26 | Focus control | The chat input has focus when the page loads and after "New chat" and after a reply. |
+| UI-FR27 | Clear labels and ARIA | The page has one `h1` "Student Helper". Messages show visible "You" and "Assistant" labels. Header and error buttons show visible text ("New chat", "Study plan", "Try again"). Errors start with "[!]". The loading indicator shows its text. The send icon has accessible name and tooltip "Send message", the indicator is a polite status region (`role="status"`, `aria-live="polite"`), and errors use `role="alert"`. |
 | UI-FR28 | Mobile layout | At 360 px width there is no horizontal scrolling. All controls are usable by touch. The plan card stacks vertically. The chat input stays at the bottom. |
 | UI-FR29 | No disk persistence | Using the UI creates no new chat or session files in the project folder. Page refresh starts an empty chat with a new `thread_id`. |
 | UI-FR30 | No key exposure | The real API key value does not appear in page source, visible text, error text, browser dev tools responses, or server log lines emitted by the UI. `.env` stays git-ignored. |
-| UI-FR31 | Reduced motion (best effort) | Under `prefers-reduced-motion: reduce`, the typing animation and smooth scroll stop where CSS or the framework allows. The reply still appears. An accepted limit in 10.3 applies if framework animation cannot be turned off without custom JS. |
+| UI-FR31 | Reduced motion | Under `prefers-reduced-motion: reduce`, the typing animation and smooth scroll stop. The reply still appears. |
 
 ---
 
@@ -855,7 +861,9 @@ may limit it; accepted limits are listed in 10.3.
 Use fake agents and fake planners with the same call shape as `build_agent()` and
 `build_planner()`. The fake chat agent has `invoke(input, config)` and
 `get_state(config)`, and records the `thread_id` it gets. Select fakes with
-`UI_FAKE=1` or by patching the agent loader in `app.py` (Section 12).
+`UI_FAKE=1` or by replacing the agent loader in `server.py` (Section 12).
+Backend tests use `pytest` and FastAPI `TestClient`; React tests use `Vitest`
+and React Testing Library with a mocked API.
 
 | Test | Covers | What it checks |
 |------|--------|----------------|
@@ -870,21 +878,23 @@ Use fake agents and fake planners with the same call shape as `build_agent()` an
 | `test_classify_error_network` | UI-FR17 | Connection/timeout exception and keywords -> `network`. |
 | `test_classify_error_generic_and_order` | UI-FR18, 14, 15, 16 | Unknown -> `generic`; priority order holds (e.g. 401 with "quota" stays `invalid_key`). |
 | `test_format_hours` | UI-FR21 | `3.0` -> `3`, `1.5` -> `1.5`, `7.50` -> `7.5`. |
-| `test_thread_id_and_new_chat` | UI-FR7, 8, 9 | Initial id matches `web-<uuid>`; reset makes a new id; the fake agent receives the session id. |
+| `test_thread_id_and_new_chat` | UI-FR7, 8, 9 | React initial id matches `web-<uuid>`; reset makes a new id; the fake agent receives the session id. |
 | `test_retry_when_state_saved` | UI-FR19 | Fake agent saves the user message then raises a network error. Retry calls the fake with `None`; fake thread has **one** user message; visible user bubble is one; same `thread_id`; error bubble is gone after success. |
 | `test_retry_when_state_not_saved` | UI-FR19 | Fake agent raises before saving. Retry calls the fake with the user message; fake thread has one user message; no duplicate bubble. |
 | `test_plan_mode_rules` | UI-FR20, 22, 16 | Success -> plan mode off and card shown. Plan failure -> plan mode stays on, fixed text, no [Try again]. 429 during plan -> plan mode stays on, [Try again] shown, retry calls planner again with the same text. |
 | `test_plan_does_not_touch_chat_memory` | UI-FR23 | Fake chat agent memory and fake planner call are separate; planner gets only the plan text; chat memory unchanged. |
 | `test_missing_key_panel` (with key env deleted) | UI-FR13 | Setup panel shows the `check_api_key()` message and restart line; chat is not started. |
 | `test_no_key_in_logs` | UI-FR30 | Scrubber replaces key values in log text before logging. |
-| `test_ui_flow_fake_agent` (framework `AppTest`) | UI-FR2, 3, 4, 5, 6, 9, 10, 11, 17, 19, 21 | Empty state has 4 chips; chip click sends; send adds one user bubble and reply; fake tool call shows chip; network error and retry; New chat enables/disables and clears; plan card fields show. |
+| `test_ui_flow_fake_agent` (React Testing Library) | UI-FR2, 3, 4, 5, 6, 9, 10, 11, 17, 19, 21 | Empty state has 4 chips; chip click sends; send adds one user bubble and reply; fake tool call shows chip; network error and retry; New chat enables/disables and clears; plan card fields show. |
 | `test_fake_mode_banner` | 7.10 | With `UI_FAKE=1` the banner "Test mode: fake agent" shows; without it, it does not. |
 | Existing `test_tools.py`, `test_config.py` | Regression | Still pass unchanged. |
 
 ### 16.2 Manual test cases (need a running app)
 Each test is independent. Set up its own preconditions before you start.
-Use a terminal with the project venv active. Unless a case says otherwise, the
-app runs with `streamlit run app.py` at `http://localhost:8501` and an empty chat.
+Use a terminal with the project venv active, the backend running with
+`uvicorn server:app --port 8000`, and the frontend running with `npm run dev` in
+`frontend/`. Unless a case says otherwise, the app is open at
+`http://localhost:5173` with an empty chat.
 
 | ID | Preconditions | Steps | Expected result |
 |----|---------------|-------|-----------------|
@@ -907,13 +917,13 @@ app runs with `streamlit run app.py` at `http://localhost:8501` and an empty cha
 | MT17 | Valid key; a chat with at least one message. | Refresh the page. Check the messages. Check the project folder for new files. | Empty chat with welcome text and 4 chips; "New chat" is disabled; no new chat or session files in the project folder. |
 | MT18 | Valid key; app freshly started; empty chat. | Send "Explain agents in 10 short points." and wait. | Text wraps inside the bubble; the page does not scroll sideways; the full reply shows with no silent cut. |
 | MT19 | Valid key in `.env`; app running. Note the first 8 characters of the key. | Search page source and browser dev tools responses (Network/WebSocket) for the key prefix. Trigger one error (for example turn off the network and send). Read the server console output. Check `git check-ignore .env` (or `git status`). | The key prefix does not appear in page source, visible text, responses, error text, or console lines from the UI. No traceback in the page. `.env` is git-ignored. |
-| MT20 | No key needed. Start the app with `UI_FAKE=1` in the environment. | Open the page and send "When is the Python class?". | Banner "Test mode: fake agent" shows at the top; the reply comes from the fake agent; no model call is made. |
-| MT21 (best effort) | Valid key; OS "reduce motion" is on. | Send a message and watch the typing indicator and scroll. | No pulsing animation or smooth scroll where CSS/framework allows; the reply still appears. If Streamlit's own animation still runs, record it as an accepted limit (10.3). |
+| MT20 | No key needed. Start the backend with `UI_FAKE=1` in the environment. | Open the page and send "When is the Python class?". | Banner "Test mode: fake agent" shows at the top; the reply comes from the fake agent; no model call is made. |
+| MT21 | Valid key; OS "reduce motion" is on. | Send a message and watch the typing indicator and scroll. | No pulsing animation or smooth scroll; the reply still appears. |
 
 ### 16.3 Not covered by manual tests
 - Rate limit (429), generic model error, and plan failure need forced faults.
-  They are covered by the automated classifier, plan-mode, and `AppTest` tests
-  with fake agents. A real 429 can be checked live if it happens.
+  They are covered by the automated classifier, plan-mode, backend API, and
+  React tests with fake agents. A real 429 can be checked live if it happens.
 - Retry memory duplication is checked by the automated retry tests (a manual
   test cannot see the checkpointer state directly). MT13 checks the visible retry flow.
 
@@ -932,10 +942,10 @@ working at every milestone.
 
 | Milestone | Scope | Done when |
 |-----------|-------|-----------|
-| **M1 — Helpers + chat shell with fake agent** | Create `utils.py` with `extract_text`; change `main.py` to import and use it. Add `streamlit` to `requirements.txt` (F2 package name is already fixed). Create `ui_helpers.py` (`tool_label`, `classify_error`, `format_hours`, `new_thread_id`). Create `app.py` shell: header, empty state with 4 chips, message list, chat input with send icon, palette light/dark, basic labels and keyboard, `UI_FAKE=1` fake agent/planner with banner. Write `tests/test_utils.py` and `tests/test_ui.py` (helper + `AppTest` flow tests with fakes). | No-key tests pass (`pytest tests/test_utils.py tests/test_ui.py tests/test_tools.py tests/test_config.py`). `streamlit run app.py` starts with the fake agent; MT1 and MT20 pass. `python main.py` still works as before (shared `extract_text`). |
-| **M2 — Real agent + memory + New chat** | Connect the cached `build_agent()`; `thread_id` in session state; loading indicator; tool chips; reply text through `extract_text`; "New chat" reset and button state; add the prompt line "Reply in plain text only." to `agent.py` (17.2). | MT2–MT7 pass. Automated memory, new-chat, and tool-chip tests pass with the fake agent. `python main.py` still shows the same CLI behavior. |
-| **M3 — Errors + Try again** | Setup panel for missing key; wire `classify_error` for 401/403, 404, 429, network, and generic; fixed error bubbles; [Try again] only for retryable cases; state-aware retry (8.5, Option A); plan-mode error reuse; key-scrubbed logging. Add classifier and retry tests. | MT10–MT13 and MT19 pass. Classifier and retry tests pass (no duplicate in fake thread memory). Verify `invoke(None, config)` resume on the installed LangGraph version; if it fails, apply Option B fallback (8.5) and record it. |
-| **M4 — Study plan mode** | "Study plan" toggle and active state; placeholder change; chip 4 wiring; cached or per-call `build_planner()`; plan card (7.6); plan failure bubble; plan mode rules (D13); plan retry. Add plan tests. | MT8 and MT9 pass. Plan mode rules tests pass (success -> off; failure -> stays on; 429 -> stays on with [Try again]). Plan card tests pass. |
+| **M1 — Helpers + chat shell with fake agent** | Create `utils.py` with `extract_text`; change `main.py` to import and use it. Replace `streamlit` with `fastapi` and `uvicorn` in `requirements.txt` (F2 package name is already fixed). Create `ui_helpers.py` (`tool_label`, `classify_error`, `format_hours`). Create `server.py` FastAPI backend with chat/plan endpoints and a `UI_FAKE=1` fake agent/planner. Create React.js app in `frontend/` (Vite): header, empty state with 4 chips, message list, React chat input with icon send button, palette light/dark via `prefers-color-scheme`, basic labels and keyboard. Write `tests/test_utils.py`, `tests/test_ui.py` (backend and helper tests with fakes), and React component tests. | No-key tests pass (`pytest tests/test_utils.py tests/test_ui.py tests/test_tools.py tests/test_config.py` and `npm test` in `frontend/`). Backend (`uvicorn server:app --port 8000`) and frontend (`npm run dev` in `frontend/`) start with the fake agent; MT1 and MT20 pass. `python main.py` still works as before (shared `extract_text`). |
+| **M2 — Real agent + memory + New chat** | Connect the cached `build_agent()` in `server.py`; `thread_id` in React state sent with each chat request; loading indicator; tool chips; reply text through `extract_text`; "New chat" reset and button state; add the prompt line "Reply in plain text only." to `agent.py` (17.2). | MT2–MT7 pass. Automated memory, new-chat, and tool-chip tests pass with the fake agent. `python main.py` still shows the same CLI behavior. |
+| **M3 — Errors + Try again** | Setup panel for missing key; wire `classify_error` for 401/403, 404, 429, network, and generic; fixed error bubbles; [Try again] only for retryable cases; state-aware retry (8.5, Option A); plan-mode error reuse; key-scrubbed logging. API returns only error classes and fixed messages. Add classifier and retry tests (backend and React). | MT10–MT13 and MT19 pass. Classifier and retry tests pass (no duplicate in fake thread memory). Verify `invoke(None, config)` resume on the installed LangGraph version; if it fails, apply Option B fallback (8.5) and record it. |
+| **M4 — Study plan mode** | "Study plan" toggle and active state; placeholder change; chip 4 wiring; cached or per-call `build_planner()` in `server.py`; plan card (7.6); plan failure bubble; plan mode rules (D13); plan retry. Add plan tests (backend and React). | MT8 and MT9 pass. Plan mode rules tests pass (success -> off; failure -> stays on; 429 -> stays on with [Try again]). Plan card tests pass. |
 | **M5 — Docs + final test pass** | Update `README.md` (web UI run steps, `GOOGLE_API_KEY`/OpenAI note, `UI_FAKE=1` test mode, test commands). Update `SPEC.md` tech stack (F3). Update `.env.example` (F4: add `GOOGLE_API_KEY` and Gemini `MODEL_NAME` example). Final pass of all automated tests and manual MTs. Security checklist (Section 14). | All UI-FRs checked. README steps run as written. `python main.py` works unchanged. All no-key tests pass. Manual test results recorded. |
 
 ### 17.2 Exact system prompt change (M2)
@@ -953,17 +963,25 @@ No other prompt change in v1.
 ### 17.3 File layout after approval
 ```
 student-helper/
-  utils.py             # NEW: extract_text(content), shared by main.py and app.py
-  ui_helpers.py        # NEW: tool_label, classify_error, format_hours, new_thread_id
-  app.py               # NEW: Streamlit UI
-  tests/test_utils.py  # NEW: extract_text tests + shared use in main.py
-  tests/test_ui.py     # NEW: helpers, retry, plan, AppTest flow tests
-  main.py              # SMALL EDIT: import and use extract_text (same CLI behavior)
-  agent.py             # SMALL EDIT: add one prompt line (17.2)
-  requirements.txt     # EDIT: add streamlit (Gemini package name already fixed)
-  SPEC.md              # EDIT: fix tech stack names (F3)
-  .env.example         # EDIT: add GOOGLE_API_KEY and Gemini example (F4)
-  README.md            # EDIT: add web UI section and test commands
+  utils.py                     # NEW: extract_text(content), shared by main.py and server.py
+  ui_helpers.py                # NEW: tool_label, classify_error, format_hours
+  server.py                    # NEW: FastAPI backend (chat/plan endpoints, cached agent, fakes)
+  frontend/                    # NEW: React.js + Vite app
+    package.json               # NEW: React, Vite, Vitest, Testing Library scripts/deps
+    vite.config.js             # NEW: dev server + proxy to FastAPI
+    index.html                 # NEW: React page shell
+    src/main.jsx               # NEW: React entry
+    src/App.jsx                # NEW: chat UI, state, API calls
+    src/styles.css             # NEW: palette tokens, bubbles, chips, responsive rules
+    src/App.test.jsx           # NEW: React Testing Library flow tests
+  tests/test_utils.py          # NEW: extract_text tests + shared use in main.py
+  tests/test_ui.py             # NEW: backend/helper tests, retry, plan, fake API flow tests
+  main.py                      # SMALL EDIT: import and use extract_text (same CLI behavior)
+  agent.py                     # SMALL EDIT: add one prompt line (17.2)
+  requirements.txt             # EDIT: add fastapi, uvicorn; remove streamlit
+  SPEC.md                      # EDIT: fix tech stack names (F3)
+  .env.example                 # EDIT: add GOOGLE_API_KEY and Gemini example (F4)
+  README.md                    # EDIT: add web UI section and test commands
 ```
 
 ---
@@ -984,9 +1002,9 @@ want a different fix, say so before "APPROVED".
 - A3: The CLI (`main.py`) keeps the same usage and printed output. The only
   planned edit is using the shared `extract_text` (same printed text for plain
   string replies).
-- A4: Streamlit session state is enough; no accounts or login.
-- A5: The installed Streamlit version provides chat messages, chat input with an
-  icon send button, session state, caching, and `AppTest`.
+- A4: React component state is enough; no accounts or login.
+- A5: Node.js with npm is installed. React + Vite provide the frontend build and
+  dev server, and Node's `crypto.randomUUID()` is available in the browser.
 - A6: Tool labels in 7.5 are the v1 wording; they can change without changing
   behavior.
 - A7: The example prompts use the sample data in `tools.py` (`python`,
@@ -1003,7 +1021,7 @@ want a different fix, say so before "APPROVED".
 | R1 | Free-tier rate limits (429, quota) block a demo | Medium | High | Fixed 429 bubble + [Try again]; key-free test suite; demo with few requests. |
 | R2 | Model returns content as block lists instead of a string | Medium | High | Shared `extract_text` in `utils.py` with unit tests; used by both CLI and UI. |
 | R3 | Long replies fill the screen or cost many tokens | Medium | Medium | Existing "short and simple" prompt plus "Reply in plain text only."; wrap text in bubbles; no silent cut. |
-| R4 | UI rerun duplicates messages or sends twice (Streamlit reruns the script) | Medium | High | Messages kept in session state; user message appended once; chat input disabled while busy; `AppTest` flow tests. |
+| R4 | Double click or retry duplicates messages or sends twice | Medium | High | Busy flag disables input/send while a call runs; user message appended once; React state guarded; React Testing Library flow tests. |
 | R5 | `InMemorySaver` grows with every new chat in a long-running server | Low (v1) | Medium | Local use only; restart clears memory; accepted by D-OQ6. |
 | R6 | Server restart loses in-memory chat while a page is open | Low | Low | Accepted; refresh starts a new session; no error needed. |
 | R7 | Tool calls are not shown because the provider/graph returns them differently | Medium | Medium | Read tool calls from this turn's messages in one helper; unknown names show "Used a helper tool"; test with fake agent and live smoke. |
@@ -1011,10 +1029,10 @@ want a different fix, say so before "APPROVED".
 | R9 | New error messages miss some provider wording (for example Gemini "API_KEY_INVALID") | Medium | Low | Classifier matches status codes first plus common phrases; generic fallback; unit tests with real provider phrases. |
 | R10 | Error text or logs leak the API key or internal paths | Low | High | Fixed error message table; scrub keys before logging; security checklist (MT19). |
 | R11 | `requirements.txt`, `SPEC.md`, and `.env.example` stay out of sync with the primary Gemini provider | Medium | Medium | `requirements.txt` package name is already fixed (F2). Verify `pip install -r requirements.txt` in M1. Fix `SPEC.md` and `.env.example` in M5 (F3, F4). |
-| R12 | `UI_FAKE=1` is left on during a real demo | Low | Medium | Visible banner "Test mode: fake agent"; default off; documented in README. |
-| R13 | Streamlit limits (focus, ARIA roles, reduced motion) | Medium | Low | Marked best effort; accepted limits listed in 10.3; no custom JS in v1. |
+| R12 | `UI_FAKE=1` is left on when starting the backend during a real demo | Low | Medium | Visible banner "Test mode: fake agent"; default off; documented in README. |
+| R13 | React accessibility gaps (focus, ARIA roles, reduced motion) | Medium | Low | Required in v1 (10.2); automated checks and manual MT15/MT21. |
 | R14 | Dark mode contrast failures after custom CSS | Medium | Medium | Use palette tokens only; contrast check (MT14) in both modes before sign-off. |
-| R15 | Streamlit version differences (API changes) | Low | Medium | Pin a minimum version in M1; use only stable chat, session, and `AppTest` APIs. |
+| R15 | React/Vite or FastAPI version differences (API changes) | Low | Medium | Pin minimum versions in M1 and commit `package-lock.json`; use stable React function components and FastAPI routes. |
 | R16 | Planner often fails to return a structured plan for unclear requests | Medium | Medium | Fixed plan failure text; plan mode stays on; user edits and sends again. |
 | R17 | Editing `main.py` for `extract_text` changes CLI output | Low | Medium | Unit test for `main.py` import; manual CLI run in M1 and M5; keep the print format the same. |
 
@@ -1022,7 +1040,20 @@ want a different fix, say so before "APPROVED".
 
 ## 20. Change Log
 
-### v2 — revision after review answers (this version)
+### v3 — UI stack changed to React.js
+- Replaced the Streamlit UI stack with a React.js frontend (Vite) and a Python 3
+  FastAPI backend (`server.py`). Updated D-OQ2, Section 12, file layout, tests
+  (pytest + Vitest/React Testing Library), run commands, ports (5173/8000),
+  session handling (`crypto.randomUUID()` in React state), and assumptions.
+- Removed Streamlit-specific framework limits: focus control, ARIA roles, and
+  reduced motion are now required in v1 (10.2, UI-FR26, UI-FR27, UI-FR31).
+- Theme now follows system preference via CSS `prefers-color-scheme`; the
+  Streamlit settings-menu mention is removed (D9, 9.4).
+- Updated the custom React input/icon send button and accessible name text
+  (7.3, 11). UI/UX layout and flow stay the same; only framework-specific
+  accessibility limits are removed.
+
+### v2 — revision after review answers
 - Added Section 4 "Decisions": recorded answers D-OQ1 to D-OQ12 and design choices
   D1 to D13. Removed the answered items from Open Questions (now none).
 - Added Section 1.1 "Current state" and 1.2 "Findings": `utils.py` is missing,

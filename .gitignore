@@ -19,6 +19,11 @@ build/
 dist/
 *.egg-info/
 
+# --- Node / React ---
+node_modules/
+frontend/dist/
+frontend/coverage/
+
 # --- Virtual environments ---
 venv/
 .venv/

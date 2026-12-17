@@ -1,5 +1,6 @@
 """Chat with the Student Helper Agent. Type 'exit' to quit."""
 from agent import build_agent
+from utils import extract_text
 
 
 def main():
@@ -16,7 +17,7 @@ def main():
         result = agent.invoke(
             {"messages": [{"role": "user", "content": text}]}, config
         )
-        print("Agent:", result["messages"][-1].content, "\n")
+        print("Agent:", extract_text(result["messages"][-1].content), "\n")
 
 
 if __name__ == "__main__":
